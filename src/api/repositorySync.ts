@@ -98,5 +98,5 @@ export async function downloadRepositoryWorkbook(id: string) {
 // dialog in memory. No workbook bytes or credentials go into browser storage.
 export type RepositoryAttendanceReview = {
   college: string;
-  workbooks: Array<{ uploadId: string; file: File }>;
+  workbooks: Array<{ uploadId: string; updatedAt: string; file: File }>;
 };

@@ -13,11 +13,12 @@ async function request(path:string,init:RequestInit = {}) {
   if (!response.ok) throw responseError(response,await response.json().catch(()=>null));
   return response;
 }
-export async function listMaintenanceJobs(filters:{kind?:string;schoolYearId?:string;open?:boolean} = {},signal?:AbortSignal):Promise<MaintenanceJob[]> {
+export async function listMaintenanceJobs(filters:{kind?:string;schoolYearId?:string;open?:boolean;summary?:boolean} = {},signal?:AbortSignal):Promise<MaintenanceJob[]> {
   const params = new URLSearchParams();
   if(filters.kind) params.set("kind",filters.kind);
   if(filters.schoolYearId) params.set("schoolYearId",filters.schoolYearId);
   if(filters.open!==undefined) params.set("open",String(filters.open));
+  if(filters.summary) params.set("summary","true");
   return (await request(`?${params}`,{signal})).json();
 }
 export async function getMaintenanceJob(id:string,signal?:AbortSignal):Promise<MaintenanceJob> { return (await request(`/${encodeURIComponent(id)}`,{signal})).json(); }

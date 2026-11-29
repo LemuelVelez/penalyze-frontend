@@ -7,7 +7,6 @@ import { LoadingStatus } from "./loading-status";
 
 const kindsByPath: Record<string, string[]> = {
   "/attendance": ["attendance_import_save", "event_exemptions", "final_result_event_batch", "derived_refresh"],
-  "/repository-sync": ["attendance_import_save"],
   "/events": ["event_exemptions"],
   "/manual-attendance": ["manual_batch"],
   "/attendance-requests": ["request_group_review"],
@@ -71,7 +70,7 @@ export function MaintenanceJobsNotice({ path }: {path:string}) {
     {jobs.map(job=><div className="flex flex-wrap items-center gap-3" key={job.id}>
       <div className="min-w-48 flex-1"><p className="text-sm font-semibold">{labels[job.kind] ?? job.kind} · {job.status}</p><p className="text-xs text-muted-foreground">{job.message ?? job.phase} · {Math.round(job.percent)}%</p>{job.last_error && <p className="text-xs text-destructive">{job.last_error}</p>}{running===job.id && <LoadingStatus title="Resuming saved operation" detail={progress?.message ?? job.message ?? "Starting…"} progress={progress?.percent ?? job.percent}/>}</div>
       <Button size="sm" disabled={!!running || job.status==="running"} onClick={()=>void resume(job)}>{running===job.id?"Running…":job.status==="running"?"Running in another tab":job.status==="pending"?"Start":"Resume"}</Button>
-      {job.status!=="running" && <Button size="sm" variant="outline" disabled={!!running} onClick={()=>void cancel(job)}>Cancel saved operation</Button>}
+      {job.status!=="running" && !(job.kind === "attendance_import_save" && !["queued", "primary"].includes(job.phase)) && <Button size="sm" variant="outline" disabled={!!running} onClick={()=>void cancel(job)}>Cancel saved operation</Button>}
     </div>)}
   </section>;
 }

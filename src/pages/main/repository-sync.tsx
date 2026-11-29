@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, GitCommitHorizontal, GitPullRequest, RefreshCw, RotateCcw, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -7,7 +7,10 @@ import {
 } from "../../api/repositorySync";
 import type { RepositoryAttendanceReview, RepositorySyncStatus, RepositoryWorkbook } from "../../api/repositorySync";
 import AttendancePage from "./attendance";
-import { listAttendanceImports } from "../../api/attendance";
+import { listAttendanceImports, type AttendanceBatchSaveResult } from "../../api/attendance";
+import { cancelMaintenanceJob, listMaintenanceJobs, runMaintenanceJob, type MaintenanceJob } from "../../api/maintenanceJobs";
+import type { MasterlistProgress } from "../../api/masterlist";
+import { LoadingStatus } from "../../components/loading-status";
 import { CollegeSelectDialog } from "../../components/college-select-dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -68,6 +71,40 @@ export default function RepositorySyncPage() {
   const [busy, setBusy] = useState(false);
   const [pendingConfirmationIds, setPendingConfirmationIds] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [importJobs, setImportJobs] = useState<MaintenanceJob[]>([]);
+  const [jobsReady, setJobsReady] = useState(false);
+  const [jobLoadError, setJobLoadError] = useState("");
+  const [resumeId, setResumeId] = useState<string | null>(null);
+  const [resumeProgress, setResumeProgress] = useState<MasterlistProgress | null>(null);
+  const resumeController = useRef<AbortController | null>(null);
+  const jobRequestSequence = useRef(0);
+
+  const refreshImportJobs = useCallback(async () => {
+    const sequence = ++jobRequestSequence.current;
+    try {
+      const jobs = await listMaintenanceJobs({ kind: "attendance_import_save", open: true, summary: true });
+      if (sequence === jobRequestSequence.current) {
+        setImportJobs(jobs);
+        setJobsReady(true);
+        setJobLoadError("");
+      }
+      return jobs;
+    } catch (error) {
+      if (sequence === jobRequestSequence.current) {
+        setJobsReady(false);
+        setJobLoadError(error instanceof Error ? error.message : "Unable to verify saved attendance jobs.");
+      }
+      throw error;
+    }
+  }, []);
+
+  useEffect(() => {
+    const poll = () => { if (!document.hidden) void refreshImportJobs().catch(() => undefined); };
+    poll();
+    const interval = window.setInterval(poll, 5000);
+    window.addEventListener("online", poll);
+    return () => { window.clearInterval(interval); window.removeEventListener("online", poll); resumeController.current?.abort(); };
+  }, [refreshImportJobs]);
 
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -85,6 +122,68 @@ export default function RepositorySyncPage() {
     const interval = window.setInterval(() => { if (!document.hidden) void refresh(true); }, 30000);
     return () => window.clearInterval(interval);
   }, [refresh]);
+
+  const resumeImport = async (job: MaintenanceJob) => {
+    if (resumeController.current || job.status === "running") return;
+    const controller = new AbortController();
+    resumeController.current = controller;
+    setResumeId(job.id);
+    setResumeProgress(null);
+    setBusy(true);
+    try {
+      const completed = await runMaintenanceJob(job.id, setResumeProgress, controller.signal);
+      if (completed.status !== "completed") throw new Error("Synchronization is unfinished. Resume its saved checkpoint.");
+      const result = completed.result as AttendanceBatchSaveResult | null;
+      const warnings = [...(result?.syncWarnings ?? [])];
+      if (result && Array.isArray(result.files)) {
+        for (const file of result.files) {
+          if (file.status === "skipped_exempt") warnings.push(file.error || `${file.fileName}: No attendance imported; review the exemptions before retrying.`);
+        }
+        // Legacy jobs did not save repository IDs. Restore only when there is a
+        // single filename match; the existing endpoint verifies the import and
+        // source timestamps. Do not guess or re-upload a workbook.
+        if (!result.repositorySyncCompleted) {
+          const uploads = await listRepositoryWorkbooks();
+          for (const file of result.files) {
+            if (file.status !== "saved" || !file.result?.importId) continue;
+            const matches = uploads.filter(item => filenameKey(item.originalName) === filenameKey(file.fileName));
+            if (matches.length !== 1) continue;
+            const item = matches[0];
+            if (item.penalyzeStatus === "uploaded") continue;
+            if (item.penalyzeStatus !== "pending" && item.penalyzeStatus !== "untracked") {
+              warnings.push(`${file.fileName}: Verify the changed repository workbook separately.`);
+              continue;
+            }
+            try { await restoreRepositoryUploadedStatus(item.id); }
+            catch (error) { warnings.push(`${file.fileName}: ${error instanceof Error ? error.message : "Status verification failed."}`); }
+          }
+        }
+      }
+      setUploadErrors(warnings);
+      if (warnings.length) toast.warning("Saved attendance synchronized. Some repository workbooks need review.");
+      else toast.success("Saved attendance synchronization completed.");
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "Synchronization interrupted. Resume the saved job.");
+    } finally {
+      if (resumeController.current === controller) resumeController.current = null;
+      setResumeId(null);
+      setResumeProgress(null);
+      setBusy(false);
+      void refreshImportJobs().catch(() => undefined);
+      void refresh(true);
+    }
+  };
+
+  const discardUnsavedImport = async (job: MaintenanceJob) => {
+    if (job.status === "running" || !["queued", "primary"].includes(job.phase)) return;
+    setBusy(true);
+    try {
+      await cancelMaintenanceJob(job.id);
+      await refreshImportJobs();
+      toast.success("Unsaved job discarded. You can review the workbook again.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Unable to discard the unsaved job."); }
+    finally { setBusy(false); }
+  };
 
   const colleges = useMemo(() => Array.from(new Set(records.map((item) => item.college.trim()).filter(Boolean)))
     .sort((a, b) => a.localeCompare(b)), [records]);
@@ -120,6 +219,7 @@ export default function RepositorySyncPage() {
   };
 
   const runAction = async (action: "pending" | "uploaded" | "reset", ids: string[]) => {
+    if (!jobsReady || importJobs.length) { toast.error("Finish saved attendance synchronization before changing repository statuses."); return; }
     if (!ids.length) { toast.error("Select one or more workbooks."); return; }
     if (ids.length > MAX_SELECTION) { toast.error(`Select at most ${MAX_SELECTION} workbooks per action.`); return; }
     if (action === "pending" && records.some((item) => ids.includes(item.id) &&
@@ -138,6 +238,7 @@ export default function RepositorySyncPage() {
   };
 
   const restoreUploaded = async (item: RepositoryWorkbook) => {
+    if (!jobsReady || importJobs.length) { toast.error("Resume unfinished attendance synchronization before verifying workbook statuses."); return; }
     setBusy(true);
     try {
       await restoreRepositoryUploadedStatus(item.id);
@@ -161,6 +262,7 @@ export default function RepositorySyncPage() {
     setBusy(true);
     setUploadProgress("Checking existing Penalyze imports…");
     try {
+      if ((await refreshImportJobs()).length) throw new Error("Resume unfinished attendance synchronization before importing more workbooks.");
       const alreadyImported = await existingImportNames();
       const selectedNames = new Set<string>();
       const toReview: RepositoryWorkbook[] = [];
@@ -213,7 +315,7 @@ export default function RepositorySyncPage() {
 
       // Download into memory only. Attendance's existing preview, row corrections,
       // event merging, and confirmation screens run before the save API is called.
-      const downloaded: Array<{ uploadId: string; file: File }> = [];
+      const downloaded: RepositoryAttendanceReview["workbooks"] = [];
       for (const [index, item] of toReview.entries()) {
         setUploadProgress(`Preparing ${index + 1} of ${toReview.length} for review: ${item.originalName}`);
         const blob = await downloadRepositoryWorkbook(item.id);
@@ -223,6 +325,7 @@ export default function RepositorySyncPage() {
         }
         downloaded.push({
           uploadId: item.id,
+          updatedAt: item.updatedAt,
           file: new File([blob], item.originalName, { type: WORKBOOK_MIME }),
         });
       }
@@ -266,6 +369,29 @@ export default function RepositorySyncPage() {
         </div>
         <Button variant="outline" disabled={loading || busy} onClick={() => void refresh()}><RefreshCw className="size-4" /> Refresh</Button>
       </div>
+      {jobLoadError && <div role="alert" className="rounded-xl border p-4 text-sm space-y-2">
+        <p>Cannot verify saved attendance synchronization: {jobLoadError}</p>
+        <Button size="sm" variant="outline" onClick={() => void refreshImportJobs().catch(() => undefined)}>Retry checkpoint lookup</Button>
+      </div>}
+      {importJobs.map(job => {
+        const input = job.input as { body?: { files?: Array<{ originalname: string }> } } | null;
+        const names = input?.body?.files?.map(file => file.originalname).join(", ");
+        const live = resumeId === job.id ? resumeProgress : null;
+        const primaryCommitted = !["queued", "primary"].includes(job.phase);
+        return <section key={job.id} className="rounded-xl border bg-card p-4 space-y-3">
+          <LoadingStatus title={job.status === "running" || resumeId === job.id ? "Synchronizing saved attendance" : "Resume attendance synchronization"}
+            detail={`${names ? `${names} — ` : ""}${live?.message || job.message || "Waiting to resume the saved checkpoint."}`}
+            progress={live?.percent ?? job.percent} />
+          <p className="text-sm text-muted-foreground">{primaryCommitted ? "Attendance is already committed. Resume calculations and status updates without importing again." : "The attendance write has not committed. Resume the saved operation without uploading the workbook again."}</p>
+          {job.last_error && resumeId !== job.id && <p className="text-sm text-destructive">{job.last_error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy || job.status === "running" || Boolean(reviewBatch)} onClick={() => void resumeImport(job)}>{job.status === "running" ? "Running — tracking progress" : "Resume synchronization"}</Button>
+            {resumeId === job.id && <Button variant="outline" onClick={() => resumeController.current?.abort()}>Pause after checkpoint</Button>}
+            {!primaryCommitted && job.status !== "running" && <Button variant="outline" disabled={busy || Boolean(reviewBatch)} onClick={() => void discardUnsavedImport(job)}>Discard unsaved job</Button>}
+            <Button variant="outline" disabled={busy} onClick={() => void refreshImportJobs().catch(() => undefined)}>Refresh progress</Button>
+          </div>
+        </section>;
+      })}
       <div className="grid gap-3 sm:grid-cols-4">
         {(["untracked", "pending", "uploaded", "outdated"] as const).map((value) => (
           <button key={value} type="button" onClick={() => setStatus(status === value ? "all" : value)}
@@ -300,7 +426,7 @@ export default function RepositorySyncPage() {
           <Button variant="ghost" size="sm" onClick={() => setSelected([])} disabled={!selected.length || busy}>Clear selection</Button>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || !filesToReviewCount || filesToReviewCount > MAX_REVIEW_FILES}
+          <Button disabled={busy || !jobsReady || importJobs.length > 0 || !filesToReviewCount || filesToReviewCount > MAX_REVIEW_FILES}
             title={filesToReviewCount > MAX_REVIEW_FILES ? `Select at most ${MAX_REVIEW_FILES} files per import.` : undefined}
             onClick={() => setUploadDialogOpen(true)}><Upload className="size-4" /> Review & upload selected</Button>
           <Button disabled={busy || !canMarkSelectedPending} variant="outline" onClick={() => confirmMarkPending(selected)}
@@ -344,7 +470,7 @@ export default function RepositorySyncPage() {
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirmMarkPending([item.id])}>Mark pending</Button>
               )}
               {(item.penalyzeStatus === "untracked" || item.penalyzeStatus === "pending") && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => void restoreUploaded(item)}>Verify saved import</Button>
+                <Button size="sm" variant="outline" disabled={busy || !jobsReady || importJobs.length > 0} onClick={() => void restoreUploaded(item)}>Verify saved import</Button>
               )}
             </div>
           ))}
@@ -357,10 +483,12 @@ export default function RepositorySyncPage() {
           initialRepositoryReview={reviewBatch}
           onRepositoryReviewClose={() => {
             setReviewBatch(null);
+            void refreshImportJobs().catch(() => undefined);
             void refresh(true);
           }}
           onRepositoryReviewSaved={(syncErrors, skippedFiles) => {
             setReviewBatch(null);
+            void refreshImportJobs().catch(() => undefined);
             setSelected([]);
             setUploadErrors([
               ...syncErrors.map((error) => `${error}. Attendance was saved; do not import this file again.`),

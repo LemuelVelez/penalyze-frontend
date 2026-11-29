@@ -939,6 +939,8 @@ export default function AttendancePage({
   const [currentPage, setCurrentPage] = useState(1);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const repositoryReviewRef = useRef<RepositoryAttendanceReview | null>(null);
+  const repositorySaveController = useRef<AbortController | null>(null);
+  useEffect(() => () => repositorySaveController.current?.abort(), []);
   const [repositoryReviewCount, setRepositoryReviewCount] = useState(0);
   const [repositorySyncFailures, setRepositorySyncFailures] = useState<string[]>([]);
   const [skippedExemptFiles, setSkippedExemptFiles] = useState<string[]>([]);
@@ -2332,6 +2334,7 @@ export default function AttendancePage({
     }
 
     if (isSaving || isCheckingUploadFiles || saveDuplicateCheckRef.current) return;
+    if (repositoryReviewRef.current && progress?.stage === "cancelled") return;
     saveDuplicateCheckRef.current = true;
     setIsCheckingUploadFiles(true);
     try {
@@ -2470,8 +2473,15 @@ export default function AttendancePage({
         };
       });
 
+      const repositorySources = repositoryReviewRef.current ? files.map(file => {
+        const source = repositoryReviewRef.current!.workbooks.find(item => item.file === file);
+        if (!source) throw new Error("Repository source is missing. Reopen the review before saving.");
+        return { uploadId: source.uploadId, updatedAt: source.updatedAt };
+      }) : undefined;
+      const controller = repositorySources ? new AbortController() : undefined;
+      repositorySaveController.current = controller ?? null;
       const batchResult = await saveAttendanceFile(files, {
-        fileOptions,
+        fileOptions, repositorySources, signal: controller?.signal,
         // Backend completion means the rows are committed, not that the
         // Repository Sync status updates and page refresh have finished.
         onProgress: (next) => setProgress(next.stage === "completed"
@@ -2532,7 +2542,10 @@ export default function AttendancePage({
       // Only mark workbooks that actually went through this review and have a
       // confirmed import ID. Never mark an unsaved, removed, or replaced file.
       const repositoryReview = repositoryReviewRef.current;
-      if (repositoryReview) {
+      if (repositoryReview && batchResult.repositorySyncCompleted) {
+        completedRepositorySyncErrors = batchResult.syncWarnings ?? [];
+        setRepositorySyncFailures(completedRepositorySyncErrors);
+      } else if (repositoryReview) {
         const repositoryIdsByFile = new Map(
           repositoryReview.workbooks.map((item) => [item.file, item.uploadId]),
         );
@@ -2629,7 +2642,7 @@ export default function AttendancePage({
         stage: "completed",
         percent: 100,
         message: batchResult?.syncWarnings?.length
-          ? "Attendance files saved. Final results and fines require a manual refresh."
+          ? batchResult.repositorySyncCompleted ? "Attendance synchronized. Some repository statuses require review." : "Attendance files saved. Final results and fines require a manual refresh."
           : "Attendance files and final results are fully saved and refreshed.",
         processedRows: current?.processedRows ?? recordsSaved,
         totalRows: current?.totalRows ?? recordsSaved,
@@ -2656,6 +2669,7 @@ export default function AttendancePage({
       );
       toast.error(message);
     } finally {
+      repositorySaveController.current = null;
       setIsSaving(false);
     }
   }
@@ -3784,7 +3798,7 @@ export default function AttendancePage({
                 {repositoryReviewCount
                   ? skippedExemptFiles.length
                     ? `${repositoryReviewCount} exempt-only workbook(s) remain. Already-saved workbooks were removed from this review; correct the event assignments before retrying.`
-                    : `${repositoryReviewCount} workbook(s) came from Repository Sync. Review individual college assignments and event merges, then save only when everything is correct. No files have been imported yet.`
+                    : progress ? `${repositoryReviewCount} workbook(s) in the current import. Do not reimport while synchronization is unfinished.` : `${repositoryReviewCount} workbook(s) came from Repository Sync. Review individual college assignments and event merges, then save only when everything is correct. No files have been imported yet.`
                   : "Select attendance files and review detected event details before importing."}
               </DialogDescription>
             </DialogHeader>
@@ -3809,6 +3823,15 @@ export default function AttendancePage({
                   className="lg:col-span-5"
                 />
               ) : null}
+              {repositoryReviewCount > 0 && isSaving && progress?.stage === "syncing" && repositorySaveController.current && (
+                <Button type="button" variant="outline" className="lg:col-span-5" onClick={() => repositorySaveController.current?.abort()}>Pause after checkpoint</Button>
+              )}
+              {repositoryReviewCount > 0 && progress?.stage === "cancelled" && (
+                <div className="lg:col-span-5 rounded-xl border p-3 text-sm space-y-2">
+                  <p>Do not submit the files again. Return to Repository Sync to resume the saved operation. If no job exists, verify the workbook status before reopening the review.</p>
+                  <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.(); }}>Return to Repository Sync</Button>
+                </div>
+              )}
               <div
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
@@ -4298,7 +4321,7 @@ export default function AttendancePage({
               <div className="flex items-end lg:col-span-5">
                 <Button
                   type="submit"
-                  disabled={isSaving || isCheckingUploadFiles || !files.length}
+                  disabled={isSaving || isCheckingUploadFiles || !files.length || (repositoryReviewCount > 0 && progress?.stage === "cancelled")}
                   className="min-h-12 w-full rounded-2xl font-semibold"
                 >
                   {isSaving

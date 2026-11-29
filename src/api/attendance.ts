@@ -556,6 +556,7 @@ export type AttendanceBatchSaveResult = {
   recordsSaved: number;
   finesCreated: number;
   syncWarnings?: string[];
+  repositorySyncCompleted?: boolean;
 };
 
 export type ManualAttendanceSaveResult = {
@@ -658,6 +659,7 @@ export type AttendanceEventMergeResult = AttendanceEventMergeImpact & {
 
 export type AttendanceImportSaveOptions = AttendanceFileSaveOption & {
   fileOptions?: AttendanceFileSaveOption[];
+  repositorySources?: Array<{ uploadId: string; updatedAt: string }>;
   onProgress?: AttendanceImportProgressCallback;
   signal?: AbortSignal;
 };
@@ -856,6 +858,8 @@ function appendSaveOptions(
     body.set("rowMasterlistOverrides", JSON.stringify(options.rowMasterlistOverrides));
   if (options.fileOptions?.length)
     body.set("fileOptions", JSON.stringify(options.fileOptions));
+  if (options.repositorySources?.length)
+    body.set("repositorySources", JSON.stringify(options.repositorySources));
 }
 
 export function getAcceptedAttendanceFileTypes() {
