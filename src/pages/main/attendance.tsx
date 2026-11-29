@@ -708,7 +708,9 @@ function getAttendanceImportProgressSteps(
       detail:
         progress.stage === "completed"
           ? "Attendance results synchronized"
-          : `${formatNumber(progress.createdFines)} fine record/s created or updated`,
+          : progress.stage === "syncing"
+            ? progress.message
+            : `${formatNumber(progress.createdFines)} fine record/s created or updated`,
     },
   ];
 }
@@ -719,7 +721,9 @@ function getAttendanceImportProgressDetail(progress: AttendanceImportProgress) {
     : progress.stage === "syncing" || progress.stage === "completed"
       ? `${formatNumber(progress.savedRecords)} attendance record/s saved`
       : "";
-  const stageDetail = progress.stageCounts
+  const stageDetail = progress.stage === "syncing"
+    ? rowDetail
+    : progress.stageCounts
     ? `parsed ${formatNumber(progress.stageCounts.parsed)} → normalized ${formatNumber(progress.stageCounts.normalized)} → valid ${formatNumber(progress.stageCounts.valid)} → merged ${formatNumber(progress.stageCounts.merged)} → saved ${formatNumber(progress.stageCounts.saved)}`
     : rowDetail;
 
