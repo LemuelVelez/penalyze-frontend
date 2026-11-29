@@ -2,7 +2,7 @@ import { listMaintenanceJobs, runMaintenanceJob, type MaintenanceJob } from "../
 import { listMasterlist, type MasterlistProgress, type MasterlistRow } from "../../api/masterlist";
 import { isDatabaseBusy } from "../../api/http";
 import { useMasterlistStatus } from "../../lib/use-masterlist-status";
-import { normalizeStudentNumberKey } from "../../lib/student-number";
+import { isPlaceholderStudentNumber, normalizeStudentNumberKey } from "../../lib/student-number";
 import { Badge } from "../../components/ui/badge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, SyntheticEvent } from "react";
@@ -357,6 +357,14 @@ type AttendanceRowEventGroup = {
   eventEndAt: string;
   rows: ParsedAttendanceRow[];
 };
+
+// Match the masterlist's searchable name tokens (ignore accents, initials and suffixes).
+function reconciliationNameTokens(name: string): string[] {
+  return [...new Set(name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/)
+    .filter(token => token.length > 1 && !["JR", "SR", "II", "III", "IV"].includes(token))
+    .map(token => token === "MA" ? "MARIA" : token))];
+}
 
 function hasMasterlistMatch(row: ParsedAttendanceRow) {
   return row.masterlist_status === "matched_by_id" || row.masterlist_status === "matched_by_partial_id" || row.masterlist_status === "matched_by_name" || row.masterlist_status === "id_name_mismatch";
@@ -1087,18 +1095,43 @@ export default function AttendancePage({
     const row = reconcileTarget.row;
     const originalId = (row.masterlist_original?.studentId || row.studentId).trim();
     const originalName = (row.masterlist_original?.name || row.name).trim();
+    const placeholderId = isPlaceholderStudentNumber(originalId);
     const search = reconcileSearch.trim();
-    const searches = search === originalId
+    const query = search && isPlaceholderStudentNumber(search) ? originalName : search;
+    if (!query) {
+      setReconcileResults([]);
+      setIsReconcileSearching(false);
+      return;
+    }
+    const searches = !placeholderId && query === originalId
       ? [...new Set([originalId, originalName].filter(Boolean))]
-      : [search];
+      : [query];
     setIsReconcileSearching(true);
     const timeout = window.setTimeout(async () => {
       try {
-        const responses = await Promise.all((searches.length ? searches : [""]).map(query => listMasterlist({ search: query, limit: 20 })));
-        if (!active) return;
         const results = new Map<string, MasterlistRow>();
-        responses.forEach(response => response.rows.forEach(student => results.set(student.id, student)));
-        setReconcileResults([...results.values()]);
+        const collect = (responses: Awaited<ReturnType<typeof listMasterlist>>[]) => {
+          responses.forEach(response => response.rows.forEach(student => {
+            if (!isPlaceholderStudentNumber(student.student_number)) results.set(student.id, student);
+          }));
+        };
+        collect(await Promise.all(searches.map(value => listMasterlist({ search: value, limit: 20 }))));
+        if (!active) return;
+        // A placeholder ID has no identity value. If the full name does not
+        // match, search its individual tokens and rank possible students.
+        const nameTokens = placeholderId && !/\d/.test(query) ? reconciliationNameTokens(query) : [];
+        if (!results.size && nameTokens.length > 1) {
+          collect(await Promise.all(nameTokens.map(token => listMasterlist({ search: token, limit: 20 }))));
+          if (!active) return;
+          const score = (student: MasterlistRow) => {
+            const tokens = new Set(reconciliationNameTokens(`${student.last_name} ${student.given_name}`));
+            return nameTokens.filter(token => tokens.has(token)).length;
+          };
+          setReconcileResults([...results.values()].filter(student => score(student) > 0)
+            .sort((a, b) => score(b) - score(a) || a.last_name.localeCompare(b.last_name) || a.given_name.localeCompare(b.given_name)).slice(0, 20));
+        } else {
+          setReconcileResults([...results.values()]);
+        }
       } catch (error) {
         if (active) {
           setReconcileResults([]);
@@ -1942,7 +1975,9 @@ export default function AttendancePage({
     setReconcileResults([]);
     setReconcileSelectedId("");
     setIsReconcileSearching(true);
-    setReconcileSearch(row.masterlist_original?.studentId || row.studentId);
+    const originalId = (row.masterlist_original?.studentId || row.studentId).trim();
+    const originalName = (row.masterlist_original?.name || row.name).trim();
+    setReconcileSearch(isPlaceholderStudentNumber(originalId) ? originalName : originalId);
     setReconcileTarget({ fileKey, row });
   }
 
@@ -4287,6 +4322,9 @@ export default function AttendancePage({
               <div className="rounded-xl border p-3 text-sm">
                 <p className="font-semibold">Row {reconcileTarget.row.rowNumber}</p>
                 <p className="wrap-break-word">{reconcileTarget.row.masterlist_original?.studentId || reconcileTarget.row.studentId || "No ID"} · {reconcileTarget.row.masterlist_original?.name || reconcileTarget.row.name || "No name"}</p>
+                {isPlaceholderStudentNumber(reconcileTarget.row.masterlist_original?.studentId || reconcileTarget.row.studentId) && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Placeholder ID — searching by student name instead. Confirm the correct student before reconciling.</p>
+                )}
                 {reconcileTarget.row.warnings?.filter(warning => warning.startsWith("Masterlist: ")).map((warning, index) => (
                   <p key={index} className="mt-1 wrap-break-word text-xs text-amber-700 dark:text-amber-300">{warning}</p>
                 ))}
