@@ -85,7 +85,7 @@ export async function downloadFinalAttendanceXlsx(filters: MasterlistFilters = {
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export type StudentSuggestion = { student_number:string;full_name:string;program:string|null;year_level:string|null;college:string|null };
+export type StudentSuggestion = { student_number:string;full_name:string;program:string|null;year_level:string|null;college:string|null;score?:number;confidence?:"high"|"medium"|"low";match_reasons?:string[] };
 export type UnmatchedStudent = {student_id:string;name:string;college:string|null;program:string|null;year_level:string|null;reason:string;is_placeholder?:boolean;id_owner?:{student_number:string;full_name:string}|null;suggestions?:StudentSuggestion[]};
 export type CorrectedStudent = {original_student_id:string;original_name:string;corrected_student_id:string;corrected_name:string;college:string|null;program:string|null;year_level:string|null;masterlist_status:string;record_count:number;latest_scanned_at:string|null};
 export const reassignStudentAttendance = (body:{schoolYearId:string;originalStudentId:string;originalName:string;studentNumber:string}) => json<{studentNumber:string;name:string;recordsUpdated:number}>("/api/masterlist/reassign",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
