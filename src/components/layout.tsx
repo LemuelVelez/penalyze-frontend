@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
+  ShieldAlert,
   FileClock,
   History,
   GitPullRequest,
@@ -23,6 +24,8 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
+import { getAttendanceDiscrepancies, DISCREPANCIES_UPDATED_EVENT } from "../api/attendanceDiscrepancies";
+import { listSchoolYears } from "../api/schoolYears";
 import { getStoredUser } from "../api/auth";
 import { listRepositoryWorkbooks, REPOSITORY_SYNC_UPDATED_EVENT } from "../api/repositorySync";
 import { BACKGROUNDS } from "../lib/backgrounds";
@@ -224,6 +227,7 @@ export default function AppLayout(props: LayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopGroupOpen, setDesktopGroupOpen] = useState<string | null>(null);
   const [pendingRequestCount, setPendingRequestCount] = useState(0);
+  const [discrepancyCount,setDiscrepancyCount]=useState(0);
   const [untrackedRepositoryCount, setUntrackedRepositoryCount] = useState(0);
 
   const currentUser = useMemo(() => getStoredUser(), []);
@@ -281,6 +285,7 @@ export default function AppLayout(props: LayoutProps) {
       items: [
         { path: "/masterlist", label: "Masterlist", description: "Manage semester student masterlist", icon: Users, adminOnly: true },
         { path: "/final-attendance", label: "Final Attendance", description: "Preview and export final attendance", icon: ClipboardCheck, adminOnly: true },
+        { path: "/attendance-discrepancies", label: "Attendance Discrepancies", description: "Review attendance identities", icon: ShieldAlert, adminOnly: true },
         {
           path: "/history",
           label: "History",
@@ -336,6 +341,13 @@ export default function AppLayout(props: LayoutProps) {
     }))
     .filter((group) => group.items.length > 0);
 
+  useEffect(()=>{
+    if(!isAdmin)return;
+    const controller=new AbortController();
+    const refresh=async()=>{try{const years=await listSchoolYears({activeOnly:true,signal:controller.signal});const id=years.find(y=>y.is_active)?.id;if(id){const data=await getAttendanceDiscrepancies({schoolYearId:id,limit:1},controller.signal);if(!controller.signal.aborted)setDiscrepancyCount(data.summary.open);}}catch{/* Keep last count. */}};
+    void refresh();window.addEventListener(DISCREPANCIES_UPDATED_EVENT,refresh);window.addEventListener("focus",refresh);
+    return()=>{controller.abort();window.removeEventListener(DISCREPANCIES_UPDATED_EVENT,refresh);window.removeEventListener("focus",refresh);};
+  },[isAdmin,props.currentPath]);
   useEffect(() => {
     if (!isAdmin) return;
     return pollAttendanceBadge(
@@ -541,6 +553,7 @@ export default function AppLayout(props: LayoutProps) {
                                 {item.path === "/attendance-requests" ? (
                                   <PendingBadge count={pendingRequestCount} />
                                 ) : null}
+                                {item.path === "/attendance-discrepancies" ? <PendingBadge count={discrepancyCount} warning /> : null}
                                 {item.path === "/repository-sync" ? (
                                   <PendingBadge count={untrackedRepositoryCount} warning ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
                                 ) : null}
@@ -679,6 +692,7 @@ export default function AppLayout(props: LayoutProps) {
                                 {item.path === "/attendance-requests" ? (
                                   <PendingBadge count={pendingRequestCount} className="ml-auto" />
                                 ) : null}
+                                {item.path === "/attendance-discrepancies" ? <PendingBadge count={discrepancyCount} warning /> : null}
                                 {item.path === "/repository-sync" ? (
                                   <PendingBadge count={untrackedRepositoryCount} warning className="ml-auto" ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
                                 ) : null}

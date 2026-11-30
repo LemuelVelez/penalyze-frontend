@@ -3,7 +3,7 @@ import { checkUnauthorized, getApiBaseUrl } from "./auth";
 import type { SchoolYearRecord } from "./schoolYears";
 import { readProgressStream } from "./progressStream";
 
-export type MasterlistFilters = { schoolYearId?: string; college?: string; yearLevel?: string; program?: string; search?: string; limit?: number; offset?: number; includeUnmatched?: boolean };
+export type MasterlistFilters = { schoolYearId?: string; college?: string; yearLevel?: string; program?: string; search?: string; limit?: number; offset?: number; includeUnmatched?: boolean; countOnly?: boolean };
 export type MasterlistProgress = {
   stage: "parsing" | "saving_masterlist" | "reconciling_records" | "remapping_overrides" | "updating_students" | "syncing_absences" | "refreshing_final_results" | "refreshing_penalties" | "finalizing";
   percent: number;
@@ -25,7 +25,7 @@ export function isMasterlistTerm(year: SchoolYearRecord | null | undefined) {
 }
 function queryString(filters: MasterlistFilters) {
   const params = new URLSearchParams();
-  Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") params.set(key, key === "includeUnmatched" ? (value ? "1" : "0") : String(value)); });
+  Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") params.set(key, (key === "includeUnmatched" || key === "countOnly") ? (value ? "1" : "0") : String(value)); });
   return `?${params.toString()}`;
 }
 async function request(path: string, init: RequestInit = {}) {
@@ -41,7 +41,7 @@ async function request(path: string, init: RequestInit = {}) {
   }
   return response;
 }
-async function json<T>(path: string, init?: RequestInit): Promise<T> { return (await request(path, init)).json() as Promise<T>; }
+export async function json<T>(path: string, init?: RequestInit): Promise<T> { return (await request(path, init)).json() as Promise<T>; }
 export function uploadMasterlist(file: File) { const form = new FormData(); form.append("file", file); return json<{ import: MasterlistImport; schoolYear: SchoolYearRecord; summary: MasterlistSummary }>("/api/masterlist/upload", { method: "POST", body: form }); }
 export const listMasterlist = (filters: MasterlistFilters = {}) => json<{ rows: MasterlistRow[]; total: number; schoolYear: SchoolYearRecord | null; import: MasterlistImport | null; pendingUpload: MasterlistUploadCheckpoint | null }>(`/api/masterlist${queryString(filters)}`);
 export const reconcileMasterlist = () => json<MasterlistSummary>("/api/masterlist/reconcile", { method: "POST" });
@@ -59,7 +59,7 @@ export const resumeMasterlistUploadWithProgress = (jobId: string, onProgress?: (
 export const discardMasterlistUpload = (jobId: string) => json<{schoolYear: SchoolYearRecord; discardedRows: number}>("/api/masterlist/upload/pending",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId,confirmation:"DISCARD UPLOAD"})});
 export const reconcileMasterlistWithProgress = (onProgress?: (progress: MasterlistProgress) => void) => progressRequest<MasterlistSummary>("/api/masterlist/reconcile/progress",{method:"POST"},onProgress);
 export const deleteMasterlist = (importId: string) => json<{ schoolYear: SchoolYearRecord; deletedRows: number }>("/api/masterlist", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({confirmation:"DELETE MASTERLIST",importId}) });
-async function finalAttendanceJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function finalAttendanceJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal?.aborted) cancel();

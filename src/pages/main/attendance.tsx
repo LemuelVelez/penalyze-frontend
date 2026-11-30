@@ -897,10 +897,48 @@ function hasFinalResultFieldChanged(
   return String(current[field] ?? "").trim() !== String(initial[field] ?? "").trim();
 }
 
+function applyMasterlistSelectionToDetails(details: AttendanceUploadFileDetails, rowNumberValue: number, selected: MasterlistRow, college: string): AttendanceUploadFileDetails {
+  const rowNumber=String(rowNumberValue);
+      const row = details?.previewRows.find(item => item.rowNumber === rowNumberValue);
+      if (!row) return details;
+      const newCollegeOverrides = { ...details.rowCollegeOverrides };
+      delete newCollegeOverrides[rowNumber];
+      const newPreviewRows = details.previewRows.map((item): ParsedAttendanceRow => item.rowNumber === row.rowNumber ? {
+        ...row,
+        studentId: selected.student_number,
+        name: `${selected.given_name}${selected.middle_initial ? " " + selected.middle_initial + "." : ""} ${selected.last_name}`,
+        college: selected.college ?? undefined,
+        program: selected.program ?? undefined,
+        yearLevel: selected.year_level ?? undefined,
+        masterlist_status: "matched_by_id",
+        masterlist_original: {
+          ...(row.masterlist_original ?? { studentId: row.studentId, name: row.name, college: row.college, program: row.program, yearLevel: row.yearLevel }),
+          reconciledStudentNumber: selected.student_number,
+        },
+        warnings: (row.warnings ?? []).filter(w => !w.startsWith("Masterlist: ")),
+        errors: row.errors.filter(e => !e.includes(": unrecognised college ")),
+      } : item);
+      return {
+          ...details,
+          previewRows: newPreviewRows,
+          rowCollegeOverrides: newCollegeOverrides,
+          rowMasterlistOverrides: { ...details.rowMasterlistOverrides, [rowNumber]: selected.student_number },
+          reconciledRowSnapshots: { ...details.reconciledRowSnapshots, [rowNumber]: details.reconciledRowSnapshots[rowNumber] ?? row },
+          ...getAttendanceCollegeSummary(newPreviewRows, newCollegeOverrides, college),
+      };
+
+}
+
 type AttendancePageProps = {
   /** Render the same Attendance upload/review wizard without leaving Repository Sync. */
   reviewOnly?: boolean;
   initialRepositoryReview?: RepositoryAttendanceReview;
+  initialLocalReview?: {college:string;files:File[]};
+  initialRowMasterlistOverrides?: Array<Record<string,string>>;
+  initialMasterlistStudents?: MasterlistRow[];
+  initialReviewSchoolYearId?: string;
+  onReviewClose?: () => void;
+  onReviewSaved?: (syncErrors:string[],skippedFiles:string[]) => void;
   onRepositoryReviewClose?: () => void;
   onRepositoryReviewSaved?: (syncErrors: string[], skippedFiles: string[]) => void;
 };
@@ -908,6 +946,7 @@ type AttendancePageProps = {
 export default function AttendancePage({
   reviewOnly = false,
   initialRepositoryReview,
+  initialLocalReview, initialRowMasterlistOverrides, initialMasterlistStudents, initialReviewSchoolYearId, onReviewClose, onReviewSaved,
   onRepositoryReviewClose,
   onRepositoryReviewSaved,
 }: AttendancePageProps = {}) {
@@ -1596,9 +1635,9 @@ export default function AttendancePage({
     let active = true;
     void (async () => {
       try {
-        const years = await listSchoolYears({ activeOnly: true });
+        const years = await listSchoolYears(initialReviewSchoolYearId ? {} : { activeOnly: true });
         if (!active) return;
-        const schoolYearId = getActiveSchoolYearId(years);
+        const schoolYearId = initialReviewSchoolYearId || getActiveSchoolYearId(years);
         setSchoolYears(years);
         setSelectedSchoolYearId(schoolYearId || ALL_YEARS_VALUE);
         setUploadForm((current) => ({ ...current, schoolYearId }));
@@ -1620,7 +1659,7 @@ export default function AttendancePage({
     return () => { active = false; };
   }, [reviewOnly]);
 
-  async function selectAttendanceFiles(nextFiles: File[], defaultCollege = uploadForm.college) {
+  async function selectAttendanceFiles(nextFiles: File[], defaultCollege = uploadForm.college, useInitialOverrides = false) {
     if (isSaving || isCheckingUploadFiles) return;
     const requestId = ++fileSelectionRequestRef.current;
     if (!defaultCollege) {
@@ -1781,7 +1820,15 @@ export default function AttendancePage({
             keepEventSchedule: "existing",
           };
 
-          return [fileKey, details] as const;
+          let reviewedDetails=details;
+          if(useInitialOverrides && metadataSchoolYearId===initialReviewSchoolYearId){
+            const overrides=initialRowMasterlistOverrides?.[nextFiles.indexOf(nextFile)]??{};
+            for(const [rowNumber,studentNumber] of Object.entries(overrides)){
+              const student=initialMasterlistStudents?.find(row=>row.student_number===studentNumber);
+              if(student)reviewedDetails=applyMasterlistSelectionToDetails(reviewedDetails,Number(rowNumber),student,defaultCollege);
+            }
+          }
+          return [fileKey, reviewedDetails] as const;
         }),
       );
 
@@ -1812,16 +1859,14 @@ export default function AttendancePage({
   // Both entry points mount this exact review wizard. Repository Sync supplies
   // its in-memory files without navigating away or invoking the save endpoint.
   useEffect(() => {
-    if (isLoading || !initialRepositoryReview) return;
-    repositoryReviewRef.current = initialRepositoryReview;
-    setRepositoryReviewCount(initialRepositoryReview.workbooks.length);
-    setUploadForm((current) => ({ ...current, college: initialRepositoryReview.college }));
+    if (isLoading || (!initialRepositoryReview && !initialLocalReview)) return;
+    const college=initialRepositoryReview?.college??initialLocalReview!.college;
+    const files=initialRepositoryReview?.workbooks.map(entry=>entry.file)??initialLocalReview!.files;
+    if(initialRepositoryReview){repositoryReviewRef.current=initialRepositoryReview;setRepositoryReviewCount(initialRepositoryReview.workbooks.length);}
+    setUploadForm(current=>({...current,college}));
     setUploadDialogOpen(true);
-    void selectAttendanceFiles(
-      initialRepositoryReview.workbooks.map((entry) => entry.file),
-      initialRepositoryReview.college,
-    );
-  }, [isLoading, initialRepositoryReview]);
+    void selectAttendanceFiles(files,college,true);
+  }, [isLoading,initialRepositoryReview,initialLocalReview]);
 
   function openAttendanceCollegeReviewDialog(
     fileKey: string,
@@ -1957,40 +2002,7 @@ export default function AttendancePage({
     const selected = reconcileResults.find(student => student.id === reconcileSelectedId);
     if (!reconcileTarget || !selected || isSaving || isReconcileSearching) return;
     const { fileKey, row: targetRow } = reconcileTarget;
-    const rowNumber = String(targetRow.rowNumber);
-    setFileDetails((current) => {
-      const details = current[fileKey];
-      const row = details?.previewRows.find(item => item.rowNumber === targetRow.rowNumber);
-      if (!details || !row) return current;
-      const newCollegeOverrides = { ...details.rowCollegeOverrides };
-      delete newCollegeOverrides[rowNumber];
-      const newPreviewRows = details.previewRows.map((item): ParsedAttendanceRow => item.rowNumber === row.rowNumber ? {
-        ...row,
-        studentId: selected.student_number,
-        name: `${selected.given_name}${selected.middle_initial ? " " + selected.middle_initial + "." : ""} ${selected.last_name}`,
-        college: selected.college ?? undefined,
-        program: selected.program ?? undefined,
-        yearLevel: selected.year_level ?? undefined,
-        masterlist_status: "matched_by_id",
-        masterlist_original: {
-          ...(row.masterlist_original ?? { studentId: row.studentId, name: row.name, college: row.college, program: row.program, yearLevel: row.yearLevel }),
-          reconciledStudentNumber: selected.student_number,
-        },
-        warnings: (row.warnings ?? []).filter(w => !w.startsWith("Masterlist: ")),
-        errors: row.errors.filter(e => !e.includes(": unrecognised college ")),
-      } : item);
-      return {
-        ...current,
-        [fileKey]: {
-          ...details,
-          previewRows: newPreviewRows,
-          rowCollegeOverrides: newCollegeOverrides,
-          rowMasterlistOverrides: { ...details.rowMasterlistOverrides, [rowNumber]: selected.student_number },
-          reconciledRowSnapshots: { ...details.reconciledRowSnapshots, [rowNumber]: details.reconciledRowSnapshots[rowNumber] ?? row },
-          ...getAttendanceCollegeSummary(newPreviewRows, newCollegeOverrides, uploadForm.college),
-        },
-      };
-    });
+    setFileDetails(current => current[fileKey] ? {...current,[fileKey]:applyMasterlistSelectionToDetails(current[fileKey],targetRow.rowNumber,selected,uploadForm.college)} : current);
     setReconcileTarget(null);
     toast.success(`Row ${targetRow.rowNumber} reconciled to ${selected.student_number}.`);
   }
@@ -2622,7 +2634,7 @@ export default function AttendancePage({
       }));
       setUploadDialogOpen(false);
       setProgress(null);
-      if (reviewOnly) onRepositoryReviewSaved?.(completedRepositorySyncErrors, skipped);
+      if (reviewOnly) {onRepositoryReviewSaved?.(completedRepositorySyncErrors, skipped);onReviewSaved?.(completedRepositorySyncErrors,skipped);}
     } catch (error) {
       const message =
         error instanceof Error
@@ -3684,7 +3696,7 @@ export default function AttendancePage({
               setUploadForm((current) => ({ ...current, college: "" }));
               setFiles([]);
               setFileDetails({});
-              if (reviewOnly) onRepositoryReviewClose?.();
+              if (reviewOnly) {onRepositoryReviewClose?.();onReviewClose?.();}
             }
           }}
         >
@@ -3731,7 +3743,7 @@ export default function AttendancePage({
               {repositoryReviewCount > 0 && progress?.stage === "cancelled" && (
                 <div className="lg:col-span-5 rounded-xl border p-3 text-sm space-y-2">
                   <p>Do not submit the files again. Return to Repository Sync to resume the saved operation. If no job exists, verify the workbook status before reopening the review.</p>
-                  <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.(); }}>Return to Repository Sync</Button>
+                  <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.();onReviewClose?.(); }}>Return to Repository Sync</Button>
                 </div>
               )}
               <div

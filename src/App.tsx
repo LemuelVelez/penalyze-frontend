@@ -18,6 +18,7 @@ import Loading from "./components/loading";
 import { Toaster } from "./components/ui/sonner";
 import LoginPage from "./pages/auth/login";
 import MasterlistPage from "./pages/main/masterlist";
+import AttendanceDiscrepanciesPage from "./pages/main/attendance-discrepancies";
 import FinalAttendancePage from "./pages/main/final-attendance";
 import AttendancePage from "./pages/main/attendance";
 import AttendanceRequestsPage from "./pages/main/attendance-requests";
@@ -149,6 +150,7 @@ function AppRoutes() {
       { path: "/events", element: <EventsPage /> },
       { path: "/masterlist", element: <MasterlistPage />, allowedRoles: ["admin"] as UserRole[] },
       { path: "/final-attendance", element: <FinalAttendancePage />, allowedRoles: ["admin"] as UserRole[] },
+      { path: "/attendance-discrepancies", element: <AttendanceDiscrepanciesPage />, allowedRoles: ["admin"] as UserRole[] },
       { path: "/history", element: <HistoryPage /> },
       { path: "/repository-sync", element: <RepositorySyncPage />, allowedRoles: ["admin"] as UserRole[] },
       { path: "/calculate", element: <Navigate to="/attendance" replace /> },
