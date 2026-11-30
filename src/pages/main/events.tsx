@@ -126,7 +126,6 @@ function createExemptionSaveSteps(): LoadingStatusStep[] {
     { label: "Find affected students", status: "pending" },
     { label: "Recalculate absences", status: "pending" },
     { label: "Refresh final results", status: "pending" },
-    { label: "Refresh calculations", status: "pending" },
     { label: "Refresh fines", status: "pending" },
     { label: "Finalize", status: "pending" },
     { label: "Refresh exemptions", status: "pending" },
@@ -149,11 +148,9 @@ function buildExemptionSaveSteps(
               ? 4
               : progress.stage === "refreshing_final_results"
                 ? 5
-                : progress.stage === "refreshing_calculations"
+                : progress.stage === "refreshing_calculations" || progress.stage === "refreshing_penalties"
                   ? 6
-                  : progress.stage === "refreshing_penalties"
-                    ? 7
-                    : 8;
+                  : 7;
 
   return createExemptionSaveSteps().map((step, index) => {
     if (index < activeIndex) return { ...step, status: "done" };

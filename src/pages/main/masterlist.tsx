@@ -111,14 +111,14 @@ export default function MasterlistPage() {
     {label:"Reconcile records",stages:["reconciling_records"]},
     {label:"Update students",stages:["remapping_overrides","updating_students"]},
     {label:"Sync absences",stages:["syncing_absences"]},
-    {label:"Refresh results",stages:["refreshing_final_results","refreshing_calculations","refreshing_penalties"]},
+    {label:"Refresh results",stages:["refreshing_final_results","refreshing_penalties"]},
   ];
   const displayProgress = busy ? progress : savedProgress;
   const currentStep = displayProgress?.stage === "finalizing" ? steps.length : displayProgress ? steps.findIndex(step=>step.stages.includes(displayProgress.stage)) : action === "reconcile" ? 2 : 0;
   const loadingSteps: LoadingStatusStep[] = steps.map((step,index)=>({label:step.label,status: index < currentStep ? "done" : index === currentStep && busy ? "loading" : "pending"}));
   const progressDetail = displayProgress ? `${displayProgress.message}${displayProgress.chunkIndex !== undefined && displayProgress.chunkTotal !== undefined ? ` (chunk ${displayProgress.chunkIndex} of ${displayProgress.chunkTotal})` : ""}` : "Starting…";
   const stats = pending && pending.phase !== "staged" ? null : summary ?? data?.import?.summary;
-  const rebuildStage = rebuildProgress?.stage ?? (rebuildJob?.phase === "normalize_masterlist" ? "saving_masterlist" : rebuildJob?.phase.startsWith("reconcile:") || rebuildJob?.phase.startsWith("dedupe:") ? "reconciling_records" : rebuildJob?.phase === "sync_absences" ? "syncing_absences" : rebuildJob?.phase === "remap_overrides" ? "remapping_overrides" : rebuildJob?.phase === "update_students" ? "updating_students" : rebuildJob?.phase === "refresh_final_results" ? "refreshing_final_results" : rebuildJob?.phase === "refresh_calculations" ? "refreshing_calculations" : rebuildJob?.phase === "refresh_penalties" ? "refreshing_penalties" : "parsing");
+  const rebuildStage = rebuildProgress?.stage ?? (rebuildJob?.phase === "normalize_masterlist" ? "saving_masterlist" : rebuildJob?.phase.startsWith("reconcile:") || rebuildJob?.phase.startsWith("dedupe:") ? "reconciling_records" : rebuildJob?.phase === "sync_absences" ? "syncing_absences" : rebuildJob?.phase === "remap_overrides" ? "remapping_overrides" : rebuildJob?.phase === "update_students" ? "updating_students" : rebuildJob?.phase === "refresh_final_results" ? "refreshing_final_results" : rebuildJob?.phase === "refresh_calculations" || rebuildJob?.phase === "refresh_penalties" ? "refreshing_penalties" : "parsing");
   const rebuildStep = steps.findIndex(step=>step.stages.includes(rebuildStage));
   const rebuildSteps: LoadingStatusStep[] = steps.map((step,index)=>({label:step.label,status:index<rebuildStep ? "done" : index===rebuildStep && (rebuildRunning || rebuildJob?.status === "running") ? "loading" : "pending"}));
   return <main className="space-y-5"><header><h1 className="text-2xl font-black tracking-tight">Student Masterlist</h1><p className="text-muted-foreground">{allowed && active ? `Masterlist for 1st Semester, A.Y. ${active.name}` : "Masterlist for 1st Semester, A.Y. 2026-2027"}</p><p className="text-sm">Active school year: {active ? `${active.name} · ${active.semester === "first_semester" ? "1st Semester" : "2nd Semester"}` : "Unavailable"}</p></header>

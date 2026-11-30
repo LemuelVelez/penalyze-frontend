@@ -171,7 +171,6 @@ const STUDENT_EVENT_UPDATE_STEPS: Array<{
   { stage: "checking_event", label: "Check event eligibility" },
   { stage: "saving_override", label: "Save attendance correction" },
   { stage: "refreshing_final_results", label: "Update attendance totals" },
-  { stage: "refreshing_calculations", label: "Recalculate results" },
   { stage: "refreshing_penalties", label: "Update penalties" },
   { stage: "committing", label: "Commit database transaction" },
   { stage: "refreshing_student", label: "Reload student events" },
@@ -2936,7 +2935,7 @@ export default function AttendancePage({
       : progress.stage === "parsing" ? "validating"
       : progress.stage === "reconciling_records" || progress.stage === "syncing_absences" ? "saving_override"
       : progress.stage === "finalizing" ? "committing"
-      : progress.stage === "refreshing_final_results" || progress.stage === "refreshing_calculations" || progress.stage === "refreshing_penalties" ? progress.stage : "validating";
+      : progress.stage === "refreshing_calculations" ? "refreshing_penalties" : progress.stage === "refreshing_final_results" || progress.stage === "refreshing_penalties" ? progress.stage : "validating";
     setSavingEventProgress(current => current ? {...current,stage,percent:Math.max(current.percent,Math.min(89,progress.percent)),message:progress.message} : current);
   }
 
