@@ -1,0 +1,41 @@
+/* This page sits on a photographic layout. Keep every record and overlay solid. */
+.attendance-discrepancies .discrepancy-surface,
+.attendance-discrepancies .discrepancy-surface.bg-card {
+  background-color: var(--card);
+  color: var(--card-foreground);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attendance-discrepancies .discrepancy-selected {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+  border-color: var(--primary);
+}
+.attendance-discrepancies button:disabled { cursor: not-allowed; }
+.attendance-discrepancies :is(button, [data-slot="select-trigger"]) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.attendance-discrepancies article > div:first-child > div,
+.discrepancy-dialog .grid.sm\:grid-cols-3 > div {
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  padding: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.discrepancy-dialog {
+  background-color: var(--popover) !important;
+  color: var(--popover-foreground);
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+.discrepancy-dialog [data-slot="progress"] { background-color: var(--muted); }
+@media (max-width: 639px) {
+  .attendance-discrepancies :is(button, [data-slot="select-trigger"]) { min-height: 44px; height: auto; }
+  .attendance-discrepancies [data-slot="checkbox"] { min-height: 20px; height: 20px; }
+  .attendance-discrepancies article [data-slot="button"] { flex: 1 1 9rem; }
+}

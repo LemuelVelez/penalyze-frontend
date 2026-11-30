@@ -318,7 +318,7 @@ async function apiRequest<T>(path: string, options: RequestInit = {}) {
           ? `${Math.ceil(retrySeconds)} second(s)`
           : `${Math.ceil(retrySeconds / 60)} minute(s)`}.`
         : " Please try again later.";
-      throw new Error(`Too many requests.${wait}`);
+      throw Object.assign(new Error(`Too many requests.${wait}`), { status: 429, retrySeconds });
     }
     throw responseError(response,payload);
   }
@@ -510,6 +510,8 @@ export async function removeAttendanceRequestEvent(
   return response.data ?? null;
 }
 
+const inFlightStatus = new Map<string, Promise<StudentAttendanceRequestStatus[]>>();
+
 export async function getStudentAttendanceRequestStatus(
   studentId: string,
   schoolYearId?: string,
@@ -518,10 +520,25 @@ export async function getStudentAttendanceRequestStatus(
   const cleanStudentId = studentId.trim();
   if (accessCode?.trim()) rememberStatusReceipt(cleanStudentId, accessCode.trim());
   const receipts = readStatusReceipts(cleanStudentId);
-  const response = await apiRequest<StudentAttendanceRequestStatus[]>(
-    "/api/attendance/requests/student-status",
-    { method: "POST", body: JSON.stringify({ studentId: cleanStudentId, receipts }) },
-  );
-  const rows = response.data ?? [];
+  const key = JSON.stringify([cleanStudentId.toLowerCase(), [...receipts].sort()]);
+  let pending = inFlightStatus.get(key);
+  if (!pending) {
+    const load = () => apiRequest<StudentAttendanceRequestStatus[]>(
+      "/api/attendance/requests/student-status",
+      { method: "POST", body: JSON.stringify({ studentId: cleanStudentId, receipts }) },
+    );
+    pending = (async () => {
+      try { return (await load()).data ?? []; }
+      catch (error) {
+        // This POST is read-only. Retry once only for a short, explicit server window.
+        const retry = error as { status?: number; retrySeconds?: number };
+        if (retry.status !== 429 || !retry.retrySeconds || retry.retrySeconds > 10) throw error;
+        await new Promise(resolve => setTimeout(resolve, retry.retrySeconds! * 1000 + 250));
+        return (await load()).data ?? [];
+      }
+    })().finally(() => { inFlightStatus.delete(key); });
+    inFlightStatus.set(key, pending);
+  }
+  const rows = await pending;
   return schoolYearId ? rows.filter((row) => row.school_year_id === schoolYearId) : rows;
 }

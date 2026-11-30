@@ -1107,6 +1107,7 @@ export default function AttendancePage({
     useState<AttendancePageLoadProgress | null>(null);
   const loadRequestIdRef = useRef(0);
   const [isSaving, setIsSaving] = useState(false);
+  const [discrepancySaveConfirm, setDiscrepancySaveConfirm] = useState(false);
   const [progress, setProgress] = useState<AttendanceImportProgress | null>(
     null,
   );
@@ -2315,6 +2316,14 @@ export default function AttendancePage({
 
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (reviewOnly && onReviewSaved) {
+      if (!isSaving && !isCheckingUploadFiles && !saveDuplicateCheckRef.current) setDiscrepancySaveConfirm(true);
+      return;
+    }
+    await saveReviewedAttendance();
+  }
+
+  async function saveReviewedAttendance() {
 
     if (!uploadForm.college) {
       toast.error("Select a college before uploading.");
@@ -5714,6 +5723,12 @@ export default function AttendancePage({
         </section>
       </div>
 
+      {reviewOnly && onReviewSaved && <AlertDialog open={discrepancySaveConfirm} onOpenChange={setDiscrepancySaveConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Save reviewed attendance?</AlertDialogTitle><AlertDialogDescription>Import {files.length} selected workbook(s) and apply the reviewed student and event assignments. Saved attendance and derived results may change.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => { setDiscrepancySaveConfirm(false); void saveReviewedAttendance(); }}>Confirm import</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
       <AlertDialog
         open={Boolean(deleteImportTarget)}
         onOpenChange={(open) => {

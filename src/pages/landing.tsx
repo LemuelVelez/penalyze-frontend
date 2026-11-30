@@ -1,6 +1,6 @@
 import { normalizeStudentNumberKey, isPlaceholderStudentNumber, placeholderStudentNumberMessage } from "../lib/student-number";
 import { useMasterlistStatus } from "../lib/use-masterlist-status";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isAuthenticated } from "../api/auth";
@@ -3523,9 +3523,13 @@ export default function LandingPage() {
   const [lookup, setLookup] = useState<LookupState | null>(null);
   const [schoolYears, setSchoolYears] = useState<SchoolYearRecord[]>([]);
   const [searchedId, setSearchedId] = useState("");
+  const statusStudentRef = useRef("");
+  useEffect(() => { statusStudentRef.current = searchedId; }, [searchedId]);
   const [resultYearFilter, setResultYearFilter] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [attendanceRequestsLoadFailed, setAttendanceRequestsLoadFailed] = useState(false);
+  const [requestStatusError, setRequestStatusError] = useState("");
+  const [requestStatusRetrying, setRequestStatusRetrying] = useState(false);
   const [attendanceRequestsDialogOpen, setAttendanceRequestsDialogOpen] = useState(false);
   const [searchProgress, setSearchProgress] = useState<ProgressiveLoadProgress>(
     INITIAL_PROGRESSIVE_LOAD_PROGRESS,
@@ -4408,7 +4412,8 @@ export default function LandingPage() {
             current ? { ...current, attendanceRequests: refreshedRequests } : current,
           );
           setAttendanceRequestsLoadFailed(false);
-        } catch {
+        } catch (error) {
+          setRequestStatusError(error instanceof Error ? error.message : "Unable to load request status.");
           setAttendanceRequestsLoadFailed(true);
         }
       }
@@ -4581,7 +4586,8 @@ export default function LandingPage() {
             current ? { ...current, attendanceRequests: refreshedRequests } : current,
           );
           setAttendanceRequestsLoadFailed(false);
-        } catch {
+        } catch (error) {
+          setRequestStatusError(error instanceof Error ? error.message : "Unable to load request status.");
           setAttendanceRequestsLoadFailed(true);
         }
       }
@@ -4853,7 +4859,8 @@ export default function LandingPage() {
 
         updateProgress(88, "Checking attendance requests...", "Your student records are loaded. Checking request status.");
         const attendanceRequests = await getStudentAttendanceRequestStatus(cleanStudentId)
-          .catch(() => {
+          .catch((error: unknown) => {
+            setRequestStatusError(error instanceof Error ? error.message : "Unable to load request status.");
             setAttendanceRequestsLoadFailed(true);
             return [] as StudentAttendanceRequestStatus[];
           });
@@ -5005,7 +5012,8 @@ export default function LandingPage() {
           markProgressStepComplete(5, "Request status loaded...", `${requests.length.toLocaleString()} attendance request/s checked.`);
           return requests;
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          setRequestStatusError(error instanceof Error ? error.message : "Unable to load request status.");
           setAttendanceRequestsLoadFailed(true);
           markProgressStepComplete(5, "Request status unavailable...", "Attendance results will still be shown.");
           return [] as StudentAttendanceRequestStatus[];
@@ -5621,7 +5629,7 @@ export default function LandingPage() {
           <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-bold text-muted-foreground">
-                {displayedAttendanceRequests.length} request/s
+                {attendanceRequestsLoadFailed ? "Request count unavailable" : `${displayedAttendanceRequests.length} request/s`}
               </span>
               {pendingAttendanceRequestCount > 0 ? (
                 <span
@@ -5648,7 +5656,21 @@ export default function LandingPage() {
 
             {attendanceRequestsLoadFailed ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                Couldn't load request status.
+                <p>{requestStatusError || "Couldn't load request status."}</p>
+                <Button type="button" variant="outline" className="mt-2" disabled={requestStatusRetrying || !searchedId} onClick={async () => {
+                  const studentId = searchedId;
+                  setRequestStatusRetrying(true);
+                  try {
+                    const rows = await getStudentAttendanceRequestStatus(studentId);
+                    if (statusStudentRef.current !== studentId) return;
+                    setLookup(current => current ? { ...current, attendanceRequests: rows } : current);
+                    setAttendanceRequestsLoadFailed(false);
+                    setRequestStatusError("");
+                  } catch (error) {
+                    if (statusStudentRef.current !== studentId) return;
+                    setRequestStatusError(error instanceof Error ? error.message : "Unable to load request status.");
+                  } finally { setRequestStatusRetrying(false); }
+                }}>{requestStatusRetrying ? "Checking status…" : "Retry request status"}</Button>
               </div>
             ) : null}
 
