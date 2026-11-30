@@ -284,7 +284,7 @@ export type CalculationStatusRecord = {
   latestSourceUpdatedAt: string | null;
   lastCalculatedAt: string | null;
   revision: string;
-  outsideSelection: {
+  outsideSelection?: {
     pending: boolean;
     uncalculatedImports: CalculationPendingImport[];
     changedSourceTypes: CalculationSourceType[];
@@ -1332,6 +1332,7 @@ export async function getCalculationStatus(options: {
   schoolYearId?: string;
   importIds?: string[];
   sourceTypes?: CalculationSourceType[];
+  includeOutsideSelection?: boolean;
   signal?: AbortSignal;
 } = {}) {
   const response = await apiRequest<CalculationStatusRecord>(
@@ -1342,6 +1343,7 @@ export async function getCalculationStatus(options: {
         schoolYearId: options.schoolYearId,
         importIds: options.importIds ?? [],
         sourceTypes: options.sourceTypes ?? [],
+        includeOutsideSelection: options.includeOutsideSelection,
       }),
       signal: options.signal,
     },
@@ -1362,6 +1364,7 @@ export async function getCalculationPendingSummary(options: {
   const response = await apiRequest<CalculationPendingSummaryRecord>(
     `/api/attendance/calculation-results/pending-summary${query}`,
     { signal: options.signal },
+    { maxRetries: 0 },
   );
 
   if (!response.data) {

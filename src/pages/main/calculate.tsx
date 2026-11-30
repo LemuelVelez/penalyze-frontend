@@ -678,6 +678,7 @@ function SchoolYearBadge(props: { label: string; className?: string }) {
 
 function CalculationStatusBadge(props: {
   isChecking: boolean;
+  hasError: boolean;
   isPreviewed: boolean;
   status: CalculationStatusRecord | null;
   summary: CalculationPendingSummaryRecord | null;
@@ -689,6 +690,9 @@ function CalculationStatusBadge(props: {
   if (props.isChecking) {
     label = "Checking calculation";
     className = "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200";
+  } else if (props.hasError) {
+    label = "Status Check Failed";
+    className = "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200";
   } else if (props.isPreviewed) {
     label = "Calculated - Pending Save";
     className = "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200";
@@ -950,6 +954,7 @@ export default function CalculatePage() {
   const [attendanceImports, setAttendanceImports] = useState<
     AttendanceImportRecord[]
   >([]);
+  const [hasLoadedImports, setHasLoadedImports] = useState(false);
   const [selectedImportIds, setSelectedImportIds] = useState<string[]>([]);
   const [selectedCalculationSources, setSelectedCalculationSources] = useState<
     CalculationSourceType[]
@@ -972,8 +977,16 @@ export default function CalculatePage() {
   );
   const [calculationStatus, setCalculationStatus] =
     useState<CalculationStatusRecord | null>(null);
-  const [calculationPendingSummary, setCalculationPendingSummary] =
-    useState<CalculationPendingSummaryRecord | null>(null);
+  const [pendingSummaryState, setPendingSummaryState] = useState<{
+    schoolYearId: string;
+    summary: CalculationPendingSummaryRecord;
+  } | null>(null);
+  const calculationPendingSummary =
+    pendingSummaryState?.schoolYearId === selectedSchoolYearId
+      ? pendingSummaryState.summary
+      : null;
+  const [calculationStatusError, setCalculationStatusError] = useState<string | null>(null);
+  const [calculationSummaryError, setCalculationSummaryError] = useState<string | null>(null);
   const [calculationStatusSelectionKey, setCalculationStatusSelectionKey] =
     useState<string | null>(null);
   const [isCheckingCalculationStatus, setIsCheckingCalculationStatus] =
@@ -1030,9 +1043,13 @@ export default function CalculatePage() {
   }, [selectedCalculationSources]);
 
   const includesImportedSource = selectedCalculationSourceSet.has("imported");
+  // An empty import selection means all imports on the server. Only allow it
+  // when the import list was successfully loaded and actually contains no files.
+  const requiresImportedSelection =
+    includesImportedSource && (!hasLoadedImports || attendanceImports.length > 0);
   const canRunCalculation =
     selectedCalculationSources.length > 0 &&
-    (!includesImportedSource || selectedImportIds.length > 0);
+    (!requiresImportedSelection || selectedImportIds.length > 0);
   const currentCalculationSelectionKey = useMemo(() => {
     if (!selectedCalculationSources.length) return "";
 
@@ -1448,6 +1465,10 @@ export default function CalculatePage() {
       const { signal } = controller;
 
       setIsCheckingCalculationPendingSummary(true);
+      setCalculationSummaryError(null);
+      const timeoutId = window.setTimeout(() => {
+        controller.abort(new DOMException("Pending calculation check timed out. Please retry.", "TimeoutError"));
+      }, 45_000);
 
       try {
         const summary = await attendanceApi.getCalculationPendingSummary({
@@ -1470,12 +1491,19 @@ export default function CalculatePage() {
             summary,
           );
         }
-        setCalculationPendingSummary(summary);
+        setPendingSummaryState({ schoolYearId: nextSchoolYearId, summary });
         return summary;
       } catch (error) {
-        if (isAbortError(error) || signal.aborted) return null;
+        if (summaryRequestIdRef.current !== requestId ||
+            (isAbortError(error) && signal.reason?.name !== "TimeoutError")) return null;
+        setCalculationSummaryError(
+          signal.reason instanceof Error && signal.reason.name === "TimeoutError"
+            ? signal.reason.message
+            : error instanceof Error ? error.message : "Unable to check pending calculation data.",
+        );
         return null;
       } finally {
+        window.clearTimeout(timeoutId);
         if (summaryRequestIdRef.current === requestId) {
           setIsCheckingCalculationPendingSummary(false);
           summaryRequestControllerRef.current = null;
@@ -1499,6 +1527,7 @@ export default function CalculatePage() {
       statusRequestControllerRef.current = controller;
       const { signal } = controller;
 
+      setCalculationStatusError(null);
       if (!nextSourceTypes.length) {
         setCalculationStatus(null);
         setCalculationStatusSelectionKey(null);
@@ -1527,6 +1556,9 @@ export default function CalculatePage() {
       }
 
       setIsCheckingCalculationStatus(true);
+      const timeoutId = window.setTimeout(() => {
+        controller.abort(new DOMException("Calculation status check timed out. Please retry.", "TimeoutError"));
+      }, 45_000);
 
       try {
         const status = await attendanceApi.getCalculationStatus({
@@ -1536,6 +1568,7 @@ export default function CalculatePage() {
               : nextSchoolYearId,
           importIds: effectiveImportIds,
           sourceTypes: normalizedSourceTypes,
+          includeOutsideSelection: false,
           signal,
         });
 
@@ -1550,14 +1583,21 @@ export default function CalculatePage() {
         setCalculationStatusSelectionKey(requestSelectionKey);
         return status;
       } catch (error) {
-        if (isAbortError(error) || statusRequestIdRef.current !== requestId) {
+        if (statusRequestIdRef.current !== requestId ||
+            (isAbortError(error) && signal.reason?.name !== "TimeoutError")) {
           return null;
         }
 
         setCalculationStatus(null);
         setCalculationStatusSelectionKey(null);
+        setCalculationStatusError(
+          signal.reason instanceof Error && signal.reason.name === "TimeoutError"
+            ? signal.reason.message
+            : error instanceof Error ? error.message : "Unable to check calculation status.",
+        );
         return null;
       } finally {
+        window.clearTimeout(timeoutId);
         if (statusRequestIdRef.current === requestId) {
           setIsCheckingCalculationStatus(false);
           statusRequestControllerRef.current = null;
@@ -1696,6 +1736,7 @@ export default function CalculatePage() {
           );
         }
         setAttendanceImports(sortByBackendEventOrder(importRows));
+        setHasLoadedImports(true);
         setCalculationRows(savedRows);
         setLastCalculatedAt(latestCalculatedAt ?? "");
         setCalculationMode("saved");
@@ -1879,7 +1920,13 @@ export default function CalculatePage() {
   }, [loadSavedResults]);
 
   useEffect(() => {
-    if (suppressPostSaveRefreshRef.current) return;
+    if (!hasLoadedImports || suppressPostSaveRefreshRef.current) return;
+    if (!canRunCalculation) {
+      // Do not query the entire imported dataset for a selection the user
+      // cannot calculate. The pending summary can still suggest new files.
+      void loadCalculationStatus(selectedSchoolYearId, [], []);
+      return;
+    }
 
     const timeoutId = window.setTimeout(() => {
       if (suppressPostSaveRefreshRef.current) return;
@@ -1888,12 +1935,12 @@ export default function CalculatePage() {
         selectedImportIds,
         selectedCalculationSources,
       );
-      void loadCalculationPendingSummary(selectedSchoolYearId);
     }, 120);
 
     return () => window.clearTimeout(timeoutId);
   }, [
-    loadCalculationPendingSummary,
+    canRunCalculation,
+    hasLoadedImports,
     loadCalculationStatus,
     selectedCalculationSources,
     selectedImportIds,
@@ -1901,13 +1948,32 @@ export default function CalculatePage() {
   ]);
 
   useEffect(() => {
+    if (!hasLoadedImports || suppressPostSaveRefreshRef.current) return;
+    void loadCalculationPendingSummary(selectedSchoolYearId);
+  }, [hasLoadedImports, loadCalculationPendingSummary, selectedSchoolYearId]);
+
+  useEffect(() => {
+    if (!hasLoadedImports) return;
     const refreshStatus = () => {
       if (suppressPostSaveRefreshRef.current) return;
-      void loadCalculationStatus(
-        selectedSchoolYearId,
-        selectedImportIds,
-        selectedCalculationSources,
-      );
+      // Focus, visibility and polling can fire together. Do not cancel a
+      // request that is still running for the current selection.
+      if (canRunCalculation && !statusRequestControllerRef.current) {
+        void loadCalculationStatus(
+          selectedSchoolYearId,
+          selectedImportIds,
+          selectedCalculationSources,
+        );
+      }
+      if (!summaryRequestControllerRef.current) {
+        void loadCalculationPendingSummary(selectedSchoolYearId);
+      }
+    };
+    const handleStatusUpdated = () => {
+      if (suppressPostSaveRefreshRef.current) return;
+      if (canRunCalculation) {
+        void loadCalculationStatus(selectedSchoolYearId, selectedImportIds, selectedCalculationSources);
+      }
       void loadCalculationPendingSummary(selectedSchoolYearId);
     };
     const handleVisibilityChange = () => {
@@ -1917,7 +1983,7 @@ export default function CalculatePage() {
     window.addEventListener("focus", refreshStatus);
     window.addEventListener(
       attendanceApi.CALCULATION_STATUS_UPDATED_EVENT,
-      refreshStatus,
+      handleStatusUpdated,
     );
     document.addEventListener("visibilitychange", handleVisibilityChange);
     const intervalId = window.setInterval(refreshStatus, 30_000);
@@ -1926,12 +1992,14 @@ export default function CalculatePage() {
       window.removeEventListener("focus", refreshStatus);
       window.removeEventListener(
         attendanceApi.CALCULATION_STATUS_UPDATED_EVENT,
-        refreshStatus,
+        handleStatusUpdated,
       );
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(intervalId);
     };
   }, [
+    canRunCalculation,
+    hasLoadedImports,
     loadCalculationPendingSummary,
     loadCalculationStatus,
     selectedCalculationSources,
@@ -1949,6 +2017,8 @@ export default function CalculatePage() {
       editRequestControllerRef.current?.abort();
       statusRequestControllerRef.current?.abort();
       summaryRequestControllerRef.current?.abort();
+      statusRequestControllerRef.current = null;
+      summaryRequestControllerRef.current = null;
     };
   }, []);
 
@@ -2039,6 +2109,8 @@ export default function CalculatePage() {
       selectedSchoolYearId,
       selectedImportIds,
       selectedCalculationSources,
+      undefined,
+      hasLoadedImports ? "preserve" : "initial",
     );
   }
 
@@ -2048,7 +2120,7 @@ export default function CalculatePage() {
       return;
     }
 
-    if (includesImportedSource && !selectedImportIds.length) {
+    if (requiresImportedSelection && !selectedImportIds.length) {
       toast.error("Choose at least one imported file to calculate.");
       return;
     }
@@ -2074,16 +2146,14 @@ export default function CalculatePage() {
 
       if (!rows) return;
 
-      const latestStatus = await loadCalculationStatus(
+      // Keep the revision that produced these rows. A failed status refresh
+      // can be retried without discarding a valid preview; a changed revision
+      // will still prevent saving it.
+      setPreviewedCalculationRevision(calculationRevision);
+      await loadCalculationStatus(
         selectedSchoolYearId,
         selectedImportIds,
         selectedCalculationSources,
-      );
-
-      setPreviewedCalculationRevision(
-        latestStatus?.revision === calculationRevision
-          ? calculationRevision
-          : null,
       );
 
       toast.success(
@@ -2368,7 +2438,7 @@ export default function CalculatePage() {
       toast.error("Resolve the conflicting expected-event totals before saving fines.");
       return;
     }
-    if (calculationMode !== "preview" || !isCurrentCalculationPreviewed) {
+    if (isCheckingCalculationStatus || calculationMode !== "preview" || !isCurrentCalculationPreviewed) {
       toast.info("Calculate the pending data changes before saving results.");
       return;
     }
@@ -2378,7 +2448,7 @@ export default function CalculatePage() {
       return;
     }
 
-    if (includesImportedSource && !selectedImportIds.length) {
+    if (requiresImportedSelection && !selectedImportIds.length) {
       toast.error("Choose at least one imported file before saving results.");
       return;
     }
@@ -2575,6 +2645,15 @@ export default function CalculatePage() {
     }
   }
 
+  function retryCalculationChecks() {
+    if (canRunCalculation && !statusRequestControllerRef.current) {
+      void loadCalculationStatus(selectedSchoolYearId, selectedImportIds, selectedCalculationSources);
+    }
+    if (!summaryRequestControllerRef.current) {
+      void loadCalculationPendingSummary(selectedSchoolYearId);
+    }
+  }
+
   // Keep the label, click action, and disabled state in one priority-ordered decision.
   function getCalculateButtonState(): {
     label: string;
@@ -2583,11 +2662,19 @@ export default function CalculatePage() {
     icon?: boolean;
   } {
     if (isPreviewing) return { label: "Calculating...", disabled: true };
-    if (
-      isCheckingCalculationStatus ||
-      (isCheckingCalculationPendingSummary && !calculationPendingSummary)
-    ) {
-      return { label: "Checking...", disabled: true };
+    if (isLoading) return { label: "Loading...", disabled: true };
+    if (!hasLoadedImports) {
+      return { label: "Retry Loading", disabled: false, onClick: handleLoadSavedResults };
+    }
+    if (!canRunCalculation) {
+      if (pendingOutsideSelection.uncalculatedImports.length > 0) {
+        return { label: "Select New Data", disabled: false, onClick: handleSelectNewData };
+      }
+      return { label: "Select Data", disabled: false, onClick: () => setSourceDialogOpen(true) };
+    }
+    if (isCheckingCalculationStatus) return { label: "Checking...", disabled: true };
+    if (calculationStatusError) {
+      return { label: "Retry Check", disabled: false, onClick: retryCalculationChecks };
     }
     if (isCurrentCalculationPreviewed) {
       return { label: "Already Calculated", disabled: true };
@@ -2609,8 +2696,7 @@ export default function CalculatePage() {
     if (isCalculationStatusCurrent && !calculationStatus?.pending) {
       return { label: "Up to Date", disabled: true, icon: true };
     }
-    if (!canRunCalculation) return { label: "Select Data", disabled: true };
-    return { label: "Checking...", disabled: true };
+    return { label: "Retry Check", disabled: false, onClick: retryCalculationChecks };
   }
 
   const calculateButtonState = getCalculateButtonState();
@@ -2642,9 +2728,10 @@ export default function CalculatePage() {
                 />
                 <CalculationStatusBadge
                   isChecking={
-                    isCheckingCalculationPendingSummary &&
-                    !calculationPendingSummary
+                    isCheckingCalculationStatus ||
+                    (isCheckingCalculationPendingSummary && !calculationPendingSummary && !isCalculationStatusCurrent)
                   }
+                  hasError={Boolean(calculationStatusError)}
                   isPreviewed={isCurrentCalculationPreviewed}
                   status={isCalculationStatusCurrent ? calculationStatus : null}
                   summary={calculationPendingSummary}
@@ -2701,6 +2788,7 @@ export default function CalculatePage() {
                   onClick={handleSaveResults}
                   disabled={
                     isSavingResults ||
+                    isCheckingCalculationStatus ||
                     isLoading ||
                     !calculationRows.length ||
                     !canRunCalculation ||
@@ -2714,6 +2802,18 @@ export default function CalculatePage() {
               </div>
             </div>
           </div>
+
+          {calculationStatusError || calculationSummaryError ? (
+            <div role="alert" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                {calculationStatusError ? <p>Calculation status: {calculationStatusError}</p> : null}
+                {calculationSummaryError ? <p>Pending data: {calculationSummaryError}</p> : null}
+              </div>
+              <Button type="button" variant="outline" onClick={retryCalculationChecks} disabled={isCheckingCalculationStatus && isCheckingCalculationPendingSummary}>
+                Retry Check
+              </Button>
+            </div>
+          ) : null}
 
           {hasOutsideSelectionPending ? (
             <div className="mt-5 rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-200">
