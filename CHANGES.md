@@ -1,15 +1,23 @@
-# Penalyze — incremental frontend patch (Phases 1–2)
+# Penalyze — incremental Phase 3 frontend patch
 
-**Status: incomplete, not ready for deployment.** This archive contains only changed files, under the original repository directory names. Overlay them on the original projects. No builds, tests, new tests or verification passes were run, as requested. The accompanying backend `CHANGES.md` contains the full 10-phase status report, endpoint/migration list, decisions and limitations.
+**Incomplete; not production-ready.** Apply the changed-files-only archive to the supplied project roots `penalyze` and `penalyze-backend`. The uploaded baseline already includes a partial Phase 1–2 implementation. No builds, tests, new tests or verification passes were run.
 
-## Changed files
+## Changed frontend files in this delivery
 
-- `src/pages/main/attendance.tsx`: removed the redundant calculation progress step; maps legacy calculation checkpoint progress to penalty refresh.
-- `src/pages/main/events.tsx`: removed the calculation step from exemption-save progress and adjusted the progress indices.
-- `src/pages/main/masterlist.tsx`: removed calculation from rebuild stage grouping; maps an old checkpoint to the penalty stage.
+- `src/App.tsx`: removes the Calculation page import; redirects `/calculate` to `/attendance`.
+- `src/pages/main/calculate.tsx`: replaces the old Calculation implementation with a redirect-only module, because a changed-files-only ZIP cannot delete an existing file.
+- `src/components/layout.tsx`: removes the Calculate navigation item, calculation badge, polling and busy state; preserves request-review polling and retry banner.
+- `src/api/attendance.ts`: removes saved calculation API functions, status types, notification event and dispatchers; retains the preview API and preview record type. Full-scope source breakdown fields can be null.
+- `src/api/attendanceRequests.ts`, `src/api/fines.ts`: remove obsolete calculation status notification calls.
+- `src/pages/main/attendance.tsx`: adds admin-only custom-scope preview, removes obsolete dispatcher and Calculation help-text reference.
+- `src/components/custom-scope-preview.tsx`: new read-only dialog with semester-scoped import/source selection, cancellable preview request, results display and export; no save/edit/delete controls.
+- `src/components/exportReport.tsx`: adds a read-only preview spreadsheet export using existing HTML escaping, spreadsheet formula protection and filename helpers.
+- `CHANGES.md`: notes and remaining work.
 
-## Not yet implemented
+## Decisions and remaining work
 
-The existing Calculation page, route, badge and polling have not been removed. The read-only scope preview dialog, maintenance page, source-only edit actions, adjustments, pagination, caching and version polling are not implemented. The Calculation workflow can show stale results when paired with the new backend; this is an intermediate patch, not a production-ready release. No frontend endpoints were added or removed.
+The preview uses the already-loaded import list and requires one semester; no routine refresh is triggered. Full-scope data comes from canonical results, while custom scopes are calculated temporarily. Existing calculation-source types remain for preview. The old `calculate.tsx` file can be physically removed in a future full-tree cleanup; the overlay replaces its content so it no longer contains the workflow. Calculation badge polling has been removed, but replacement version polling belongs to Phase 7 and is not implemented here.
 
-Overall status: 17% complete
+The previous partial Phase 1–2 changes are unchanged except where Phase 3 directly modifies the same files. The full phase-by-phase report, removed/added endpoints, migrations and limitations are in `penalyze-backend/CHANGES.md`. Phases 4–10 remain outstanding; the old direct final-result and penalty mutation UI still exists. Do not deploy this as a finished redesign.
+
+Overall status: 27% complete

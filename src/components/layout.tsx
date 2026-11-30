@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  Calculator,
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
@@ -27,10 +26,6 @@ import { useNavigate } from "react-router-dom";
 import { getStoredUser } from "../api/auth";
 import { listRepositoryWorkbooks, REPOSITORY_SYNC_UPDATED_EVENT } from "../api/repositorySync";
 import { BACKGROUNDS } from "../lib/backgrounds";
-import {
-  CALCULATION_STATUS_UPDATED_EVENT,
-  getCalculationPendingSummary,
-} from "../api/attendance";
 import {
   ATTENDANCE_REQUESTS_UPDATED_EVENT,
   getPendingAttendanceRequestCount,
@@ -144,7 +139,6 @@ type NavGroup = {
   items: NavItem[];
   showPendingBadge?: boolean;
   showRepositoryBadge?: boolean;
-  showCalculationBadge?: boolean;
 };
 
 export function navigateTo(path: string) {
@@ -226,13 +220,11 @@ export default function AppLayout(props: LayoutProps) {
   const { active: masterlistActive } = useMasterlistStatus();
   const {rebuildJob} = useMaintenanceJobs();
   const [requestBusy,setRequestBusy] = useState(false);
-  const [calculationBusy,setCalculationBusy] = useState(false);
   const [badgeRevision,setBadgeRevision] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopGroupOpen, setDesktopGroupOpen] = useState<string | null>(null);
   const [pendingRequestCount, setPendingRequestCount] = useState(0);
   const [untrackedRepositoryCount, setUntrackedRepositoryCount] = useState(0);
-  const [calculationNeeded, setCalculationNeeded] = useState(false);
 
   const currentUser = useMemo(() => getStoredUser(), []);
   const isAdmin = currentUser?.role === "admin";
@@ -286,7 +278,6 @@ export default function AppLayout(props: LayoutProps) {
     {
       id: "records",
       label: "Records",
-      showCalculationBadge: true,
       items: [
         { path: "/masterlist", label: "Masterlist", description: "Manage semester student masterlist", icon: Users, adminOnly: true },
         { path: "/final-attendance", label: "Final Attendance", description: "Preview and export final attendance", icon: ClipboardCheck, adminOnly: true },
@@ -295,12 +286,6 @@ export default function AppLayout(props: LayoutProps) {
           label: "History",
           description: "Browse attendance history",
           icon: History,
-        },
-        {
-          path: "/calculate",
-          label: "Calculate",
-          description: "Calculate attendance totals",
-          icon: Calculator,
         },
         {
           path: "/fines",
@@ -384,15 +369,6 @@ export default function AppLayout(props: LayoutProps) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!isAdmin) return;
-    return pollAttendanceBadge(
-      async (signal) => (await getCalculationPendingSummary({ signal })).needsCalculation,
-      setCalculationNeeded,
-      CALCULATION_STATUS_UPDATED_EVENT,
-      setCalculationBusy,
-    );
-  }, [isAdmin,badgeRevision]);
 
   useEffect(() => {
     setDesktopGroupOpen(null);
@@ -519,14 +495,6 @@ export default function AppLayout(props: LayoutProps) {
                     {group.showRepositoryBadge ? (
                       <PendingBadge count={untrackedRepositoryCount} warning className="ml-0.5" ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
                     ) : null}
-                    {group.showCalculationBadge ? (
-                      <PendingBadge
-                        count={calculationNeeded ? 1 : 0}
-                        dot
-                        ariaLabel="Calculation needed"
-                        className="ml-0.5"
-                      />
-                    ) : null}
                     <ChevronDown
                       className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`}
                       aria-hidden="true"
@@ -575,13 +543,6 @@ export default function AppLayout(props: LayoutProps) {
                                 ) : null}
                                 {item.path === "/repository-sync" ? (
                                   <PendingBadge count={untrackedRepositoryCount} warning ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
-                                ) : null}
-                                {item.path === "/calculate" ? (
-                                  <PendingBadge
-                                    count={calculationNeeded ? 1 : 0}
-                                    dot
-                                    ariaLabel="Calculation needed"
-                                  />
                                 ) : null}
                               </span>
                               <span className="mt-0.5 block truncate max-lg:overflow-visible max-lg:whitespace-normal max-lg:text-clip max-lg:wrap-anywhere text-xs font-normal text-muted-foreground">
@@ -693,13 +654,6 @@ export default function AppLayout(props: LayoutProps) {
                             {group.showRepositoryBadge ? (
                               <PendingBadge count={untrackedRepositoryCount} warning ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
                             ) : null}
-                            {group.showCalculationBadge ? (
-                              <PendingBadge
-                                count={calculationNeeded ? 1 : 0}
-                                dot
-                                ariaLabel="Calculation needed"
-                              />
-                            ) : null}
                           </span>
                         </div>
 
@@ -727,14 +681,6 @@ export default function AppLayout(props: LayoutProps) {
                                 ) : null}
                                 {item.path === "/repository-sync" ? (
                                   <PendingBadge count={untrackedRepositoryCount} warning className="ml-auto" ariaLabel={`${untrackedRepositoryCount} untracked repository workbooks`} />
-                                ) : null}
-                                {item.path === "/calculate" ? (
-                                  <PendingBadge
-                                    count={calculationNeeded ? 1 : 0}
-                                    dot
-                                    ariaLabel="Calculation needed"
-                                    className="ml-auto"
-                                  />
                                 ) : null}
                               </Button>
                             );
@@ -766,7 +712,7 @@ export default function AppLayout(props: LayoutProps) {
 
       <div className="min-w-0 max-w-full scroll-pt-16 pt-[calc(4rem+env(safe-area-inset-top))]">
         {isAdmin && rebuildJob && <aside role="status" className="flex flex-wrap items-center gap-3 border-b bg-muted/30 px-4 py-3 text-sm">Attendance data needs a rebuild — results may be incomplete. <Button variant="link" onClick={()=>handleNavigate("/masterlist")}>Open Masterlist</Button></aside>}
-        {isAdmin && (requestBusy || calculationBusy) && <aside role="status" className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm">Attendance status is temporarily unavailable. <Button variant="outline" onClick={()=>setBadgeRevision(v=>v+1)}>Retry</Button></aside>}
+        {isAdmin && requestBusy && <aside role="status" className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm">Attendance status is temporarily unavailable. <Button variant="outline" onClick={()=>setBadgeRevision(v=>v+1)}>Retry</Button></aside>}
         {isAdmin && <MaintenanceJobsNotice key={props.currentPath} path={props.currentPath}/>}
         {props.children}</div>
     </div>

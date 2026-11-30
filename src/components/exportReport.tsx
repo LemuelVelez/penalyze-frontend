@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Download, Eye } from "lucide-react";
 
-import type { AttendanceRecord } from "../api/attendance";
+import type { AttendanceRecord, CalculationResultRecord } from "../api/attendance";
 import type { FineRecord } from "../api/fines";
 import { Button } from "./ui/button";
 import {
@@ -572,4 +572,20 @@ export default function ExportReport(props: ExportReportProps) {
       </DialogContent>
     </Dialog>
   );
+}
+/** Export read-only preview totals, without treating them as saved fines. */
+export function exportCalculationPreview(rows: CalculationResultRecord[], yearLabel: string) {
+  const headings = ["Student ID", "Name", "College", "Attended", "Expected", "Absences", "Penalty"];
+  const cell = (value: string | number | null) => `<td>${escapeHtml(escapeSpreadsheetText(value ?? ""))}</td>`;
+  const body = rows.map(row => `<tr>${[row.student_id, row.name, row.college, row.attended_events,
+    row.expected_events, row.total_absences, row.prescribed_penalty].map(cell).join("")}</tr>`).join("");
+  const workbook = `<!doctype html><html><head><meta charset="UTF-8" /></head><body><h1>Custom scope preview (not saved)</h1><p>${escapeHtml(yearLabel)}</p><table><thead><tr>${headings.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+  const url = URL.createObjectURL(new Blob(["\ufeff", workbook], { type: "application/vnd.ms-excel;charset=utf-8;" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `penalyze-scope-preview-${getSafeFileNamePart(yearLabel)}.xls`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

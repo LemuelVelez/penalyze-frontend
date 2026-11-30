@@ -1,6 +1,5 @@
 import { fetchWithRetry, responseError } from "./http";
 import { getApiBaseUrl, checkUnauthorized } from "./auth";
-import { notifyCalculationStatusUpdated } from "./attendance";
 import { readProgressStream } from "./progressStream";
 import type { SchoolSemester, SchoolYearRecord } from "./schoolYears";
 import type {
@@ -386,7 +385,7 @@ export async function reviewAttendanceRequest(
     },
   );
   notifyAttendanceRequestsUpdated();
-  notifyCalculationStatusUpdated();
+
   return response.data ?? null;
 }
 
@@ -431,11 +430,11 @@ export async function reviewAttendanceRequestWithProgress(
     });
 
     notifyAttendanceRequestsUpdated();
-    notifyCalculationStatusUpdated();
+
     return payload.data ?? null;
   } catch (error) {
     notifyAttendanceRequestsUpdated();
-    notifyCalculationStatusUpdated();
+
     if (!(error instanceof Error) || (error.message !== missingSuccessMessage && !(error instanceof TypeError))) throw error;
     throw new Error("The connection closed before the saved approval and attendance refresh were confirmed. Refresh the requests list; do not assume approval completed.");
   }
@@ -449,7 +448,7 @@ export async function reviewAttendanceRequestGroup(
     { method: "PATCH", body: JSON.stringify(input) },
   );
   notifyAttendanceRequestsUpdated();
-  notifyCalculationStatusUpdated();
+
   return response.data ?? null;
 }
 
@@ -490,11 +489,11 @@ export async function reviewAttendanceRequestGroupWithProgress(
       missingSuccessMessage,
     });
     notifyAttendanceRequestsUpdated();
-    notifyCalculationStatusUpdated();
+
     return payload.data ?? null;
   } catch (error) {
     notifyAttendanceRequestsUpdated();
-    notifyCalculationStatusUpdated();
+
     if (!(error instanceof Error) || (error.message !== missingSuccessMessage && !(error instanceof TypeError))) throw error;
     throw new Error("The connection closed before the saved group review and attendance refresh were confirmed. Refresh the requests list; do not assume approval completed.");
   }

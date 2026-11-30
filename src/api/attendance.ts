@@ -2,16 +2,8 @@ import { fetchWithRetry, responseError } from "./http";
 import { checkUnauthorized } from "./auth";
 import { readProgressStream } from "./progressStream";
 
-export const CALCULATION_STATUS_UPDATED_EVENT = "calculation-status-updated";
-
 // Attendance list endpoints return no more than 200 rows per request.
 const ATTENDANCE_API_MAX_PAGE_SIZE = 200;
-
-export function notifyCalculationStatusUpdated() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(CALCULATION_STATUS_UPDATED_EVENT));
-  }
-}
 
 export type ImportStatus = "previewed" | "saved" | "failed";
 export type AttendanceImportProgressStage =
@@ -258,40 +250,6 @@ export type AttendanceFinalResultProfileUpdateResult = {
   mergedIntoExistingStudent: boolean;
 };
 
-export type CalculationPendingImport = {
-  id: string;
-  name: string;
-};
-
-export type CalculationPendingSummaryRecord = {
-  needsCalculation: boolean;
-  lastCalculatedAt: string | null;
-  latestInputChangeAt: string | null;
-  uncalculatedImports: CalculationPendingImport[];
-  changedSourceTypes: CalculationSourceType[];
-  dependencyChanges: string[];
-};
-
-export type CalculationStatusRecord = {
-  calculationScopeKey: string;
-  pending: boolean;
-  hasSourceData: boolean;
-  hasSavedResults: boolean;
-  sourceRecordCount: number;
-  savedSourceRecordCount: number;
-  sourceStudentCount: number;
-  savedResultCount: number;
-  latestSourceUpdatedAt: string | null;
-  lastCalculatedAt: string | null;
-  revision: string;
-  outsideSelection?: {
-    pending: boolean;
-    uncalculatedImports: CalculationPendingImport[];
-    changedSourceTypes: CalculationSourceType[];
-    dependencyChanges: string[];
-  };
-};
-
 export type CalculationResultRecord = {
   id: string;
   school_year_id: string | null;
@@ -306,15 +264,15 @@ export type CalculationResultRecord = {
   college_key: string | null;
   attended_events: number;
   expected_events: number;
-  imported_absences: number;
-  manual_absences: number;
+  imported_absences: number | null;
+  manual_absences: number | null;
   total_absences: number;
   absence_calculation_source: string;
   attendance_status: string;
   consistency_warning?: string | null;
   penalty_id: string | null;
   prescribed_penalty: string | null;
-  source_record_count: number;
+  source_record_count: number | null;
   latest_scanned_at: string | null;
   source_updated_at: string | null;
   calculated_at: string;
@@ -922,7 +880,7 @@ export async function mergeAttendanceEvents(input: {
     "/api/attendance/events/merge",
     { method: "POST", body: JSON.stringify(input) },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data;
 }
 
@@ -932,7 +890,6 @@ export async function saveAttendanceEvent(input: AttendanceEventInput) {
     body: JSON.stringify(input),
   });
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -948,7 +905,6 @@ export async function updateAttendanceEvent(
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -960,7 +916,6 @@ export async function deleteAttendanceEvent(id: string) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1213,7 +1168,7 @@ export async function updateStudentEventAttendancesWithProgress(
     missingSuccessMessage: "Bulk attendance update finished without confirmation.",
   });
   if (!payload.data) throw new Error("Updated event attendance details are missing.");
-  notifyCalculationStatusUpdated();
+
   return payload.data;
 }
 
@@ -1251,7 +1206,7 @@ export async function updateStudentEventAttendanceWithProgress(
     missingSuccessMessage: "Attendance update finished without confirmation.",
   });
   if (!payload.data) throw new Error("Updated event attendance details are missing.");
-  notifyCalculationStatusUpdated();
+
   return payload.data;
 }
 
@@ -1274,7 +1229,7 @@ export async function updateStudentEventAttendance(
     },
   );
   if (!response.data) throw new Error("Updated event attendance details are missing.");
-  notifyCalculationStatusUpdated();
+
   return response.data;
 }
 
@@ -1309,7 +1264,7 @@ export async function updateAttendanceFinalResultProfile(
       missingSuccessMessage: "Connection closed before the save was confirmed. Check the student details before retrying.",
     });
     if (!payload.data) throw new Error("Updated student attendance details are missing.");
-    notifyCalculationStatusUpdated();
+
     return payload.data;
   }
   const response = await apiRequest<AttendanceFinalResultProfileUpdateResult>(
@@ -1324,72 +1279,7 @@ export async function updateAttendanceFinalResultProfile(
     throw new Error("Updated student attendance details are missing.");
   }
 
-  notifyCalculationStatusUpdated();
   return response.data;
-}
-
-export async function getCalculationStatus(options: {
-  schoolYearId?: string;
-  importIds?: string[];
-  sourceTypes?: CalculationSourceType[];
-  includeOutsideSelection?: boolean;
-  signal?: AbortSignal;
-} = {}) {
-  const response = await apiRequest<CalculationStatusRecord>(
-    "/api/attendance/calculation-results/status",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        schoolYearId: options.schoolYearId,
-        importIds: options.importIds ?? [],
-        sourceTypes: options.sourceTypes ?? [],
-        includeOutsideSelection: options.includeOutsideSelection,
-      }),
-      signal: options.signal,
-    },
-  );
-
-  if (!response.data) {
-    throw new Error("Calculation status response is missing data.");
-  }
-
-  return response.data;
-}
-
-export async function getCalculationPendingSummary(options: {
-  schoolYearId?: string;
-  signal?: AbortSignal;
-} = {}) {
-  const query = buildSearchParams({ schoolYearId: options.schoolYearId });
-  const response = await apiRequest<CalculationPendingSummaryRecord>(
-    `/api/attendance/calculation-results/pending-summary${query}`,
-    { signal: options.signal },
-    { maxRetries: 0 },
-  );
-
-  if (!response.data) {
-    throw new Error("Calculation pending summary response is missing data.");
-  }
-
-  return response.data;
-}
-
-export async function listCalculationResults(options: ListOptions = {}) {
-  const query = buildSearchParams({
-    schoolYearId: options.schoolYearId,
-    importIds: options.importIds?.join(","),
-    sourceTypes: options.sourceTypes?.join(","),
-    limit: options.limit ?? 100,
-    offset: options.offset ?? 0,
-    studentId: options.studentId,
-    college: options.college,
-  });
-
-  const response = await apiRequest<CalculationResultRecord[]>(
-    `/api/attendance/calculation-results${query}`,
-    { signal: options.signal },
-  );
-  return response.data ?? [];
 }
 
 export async function previewCalculationResults(
@@ -1411,89 +1301,6 @@ export async function previewCalculationResults(
   );
 
   return response.data ?? [];
-}
-
-export async function refreshCalculationResults(
-  options: {
-    schoolYearId?: string;
-    importIds?: string[];
-    sourceTypes?: CalculationSourceType[];
-    signal?: AbortSignal;
-  } = {},
-) {
-  const { signal, ...payload } = options;
-  const response = await apiRequest<CalculationResultRecord[]>(
-    "/api/attendance/calculation-results/refresh",
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-      signal,
-    },
-  );
-
-  notifyCalculationStatusUpdated();
-  return response.data ?? [];
-}
-
-export async function repairCalculationResultsConsistency(options: {
-  schoolYearId: string;
-  importIds: string[];
-  sourceTypes: CalculationSourceType[];
-}) {
-  const response = await apiRequest<{
-    repaired: boolean;
-    repairedGroups: Array<{
-      schoolYearId: string;
-      collegeKey: string;
-      college: string | null;
-      yearLevelKey: string;
-      expectedEvents: number;
-      observedValues: number[];
-      studentCount: number;
-    }>;
-    remainingViolations: Array<{
-      college: string | null;
-      college_key: string;
-      year_level_key: string | null;
-      expected_event_values: number[];
-    }>;
-  }>("/api/attendance/calculation-results/repair-consistency", {
-    method: "POST",
-    body: JSON.stringify(options),
-  });
-  if (!response.data) {
-    throw new Error("Attendance consistency repair response is missing data.");
-  }
-  notifyCalculationStatusUpdated();
-  return response.data;
-}
-
-export async function deleteCalculationResultsByIds(
-  calculationResultIds: string[],
-) {
-  const response = await apiRequest<
-    DeletedAttendanceRecordsResult<CalculationResultRecord>
-  >("/api/attendance/calculation-results", {
-    method: "DELETE",
-    body: JSON.stringify({ ids: calculationResultIds }),
-  });
-
-  notifyCalculationStatusUpdated();
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
-}
-
-export async function deleteCalculationResultsBySchoolYear(
-  schoolYearId: string,
-) {
-  const response = await apiRequest<
-    DeletedAttendanceRecordsResult<CalculationResultRecord>
-  >("/api/attendance/calculation-results", {
-    method: "DELETE",
-    body: JSON.stringify({ schoolYearId }),
-  });
-
-  notifyCalculationStatusUpdated();
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
 }
 
 export async function listManualAttendanceRecords(options: ListOptions = {}) {
@@ -1582,7 +1389,6 @@ export async function deleteAttendanceImport(importId: string) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1595,7 +1401,6 @@ export async function deleteAttendanceImportsByIds(importIds: string[]) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data ?? { deletedCount: 0, deletedImports: [] };
 }
 
@@ -1608,7 +1413,6 @@ export async function deleteAllAttendanceImports(schoolYearId: string) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data ?? { deletedCount: 0, deletedImports: [] };
 }
 
@@ -1625,7 +1429,7 @@ export async function restoreAttendanceImport(importId: string) {
     `/api/attendance/imports/${encodeURIComponent(importId)}/restore`,
     { method: "POST" },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? null;
 }
 
@@ -1634,7 +1438,7 @@ export async function purgeAttendanceImport(importId: string) {
     `/api/attendance/imports/${encodeURIComponent(importId)}/purge`,
     { method: "DELETE" },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data;
 }
 
@@ -1674,7 +1478,6 @@ export async function deleteManualAttendanceRecordsByIds(
     body: JSON.stringify({ ids: manualRecordIds }),
   });
 
-  notifyCalculationStatusUpdated();
   return response.data ?? { deletedCount: 0, deletedRecords: [] };
 }
 
@@ -1688,7 +1491,6 @@ export async function deleteManualAttendanceRecordsBySchoolYear(
     body: JSON.stringify({ schoolYearId }),
   });
 
-  notifyCalculationStatusUpdated();
   return response.data ?? { deletedCount: 0, deletedRecords: [] };
 }
 
@@ -1737,7 +1539,6 @@ export async function saveAttendanceFile(
         },
       );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1763,7 +1564,6 @@ export async function saveAttendanceRows(input: AttendanceRowsSaveInput) {
         },
       );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1776,7 +1576,6 @@ export async function saveManualAttendanceRecord(input: ManualAttendanceInput) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1795,7 +1594,7 @@ export async function saveManualAttendanceRecords(input: ManualAttendanceInput &
     errorFallback: "Unable to save manual attendance.", missingSuccessMessage: "Manual attendance finished without a saved result.",
   });
   if (!result.data) throw new Error("Manual attendance finished without a saved result.");
-  notifyCalculationStatusUpdated();
+
   return result.data;
 }
 
@@ -1811,7 +1610,6 @@ export async function updateAttendanceRecord(
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1831,7 +1629,6 @@ export async function updateAttendanceRecords(
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1843,7 +1640,6 @@ export async function deleteAttendanceRecord(id: string) {
     },
   );
 
-  notifyCalculationStatusUpdated();
   return response.data;
 }
 
@@ -1899,7 +1695,7 @@ export async function createEventCollegeExemptions(input: {
     "/api/attendance/event-exemptions",
     { method: "POST", body: JSON.stringify(input) },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? [];
 }
 
@@ -1943,7 +1739,7 @@ export async function createEventCollegeExemptionsWithProgress(
     errorFallback: "Unable to save college exemptions.",
     missingSuccessMessage: "College exemption save finished without a result.",
   });
-  notifyCalculationStatusUpdated();
+
   return payload.data ?? [];
 }
 
@@ -1956,7 +1752,7 @@ export async function deleteEventCollegeExemptionsBulk(input: {
     "/api/attendance/event-exemptions/bulk-delete",
     { method: "POST", body: JSON.stringify(input) },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? [];
 }
 
@@ -1965,7 +1761,7 @@ export async function deleteEventCollegeExemption(id: string) {
     `/api/attendance/event-exemptions/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? null;
 }
 
@@ -2012,7 +1808,7 @@ export async function createEventYearLevelExemptions(input: {
     "/api/attendance/event-year-level-exemptions",
     { method: "POST", body: JSON.stringify(input) },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? [];
 }
 
@@ -2056,7 +1852,7 @@ export async function createEventYearLevelExemptionsWithProgress(
     errorFallback: "Unable to save year level exemptions.",
     missingSuccessMessage: "Year level exemption save finished without a result.",
   });
-  notifyCalculationStatusUpdated();
+
   return payload.data ?? [];
 }
 
@@ -2070,7 +1866,7 @@ export async function deleteEventYearLevelExemptionsBulk(input: {
     "/api/attendance/event-year-level-exemptions/bulk-delete",
     { method: "POST", body: JSON.stringify(input) },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? [];
 }
 
@@ -2079,7 +1875,7 @@ export async function deleteEventYearLevelExemption(id: string) {
     `/api/attendance/event-year-level-exemptions/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
-  notifyCalculationStatusUpdated();
+
   return response.data ?? null;
 }
 
@@ -2121,7 +1917,7 @@ export async function removeSelectedEventExemptions(
     errorFallback: "Unable to remove selected exemptions.",
     missingSuccessMessage: "Exemption removal finished without a result.",
   });
-  notifyCalculationStatusUpdated();
+
   return payload.data ?? {
     removedCollegeExemptions: [],
     removedYearLevelExemptions: [],

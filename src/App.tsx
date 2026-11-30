@@ -24,7 +24,6 @@ import AttendanceRequestsPage from "./pages/main/attendance-requests";
 import HistoryPage from "./pages/main/history";
 import RepositorySyncPage from "./pages/main/repository-sync";
 import ManualAttendancePage from "./pages/main/manual-attendance";
-import CalculatePage from "./pages/main/calculate";
 import EventsPage from "./pages/main/events";
 import DashboardPage from "./pages/main/dashboard";
 import FinesPage from "./pages/main/fines";
@@ -152,7 +151,7 @@ function AppRoutes() {
       { path: "/final-attendance", element: <FinalAttendancePage />, allowedRoles: ["admin"] as UserRole[] },
       { path: "/history", element: <HistoryPage /> },
       { path: "/repository-sync", element: <RepositorySyncPage />, allowedRoles: ["admin"] as UserRole[] },
-      { path: "/calculate", element: <CalculatePage /> },
+      { path: "/calculate", element: <Navigate to="/attendance" replace /> },
       { path: "/fines", element: <FinesPage /> },
       { path: "/users", element: <UsersPage />, allowedRoles: ["admin"] as UserRole[] },
       { path: "/audit-log", element: <AuditLogPage />, allowedRoles: ["admin"] as UserRole[] },

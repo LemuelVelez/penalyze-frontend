@@ -1,3 +1,4 @@
+import CustomScopePreview from "../../components/custom-scope-preview";
 import { listMaintenanceJobs, runMaintenanceJob, type MaintenanceJob } from "../../api/maintenanceJobs";
 import { listMasterlist, type MasterlistProgress, type MasterlistRow } from "../../api/masterlist";
 import { isDatabaseBusy } from "../../api/http";
@@ -23,7 +24,6 @@ import {
   listAttendanceEvents,
   listAttendanceFinalResults,
   listAttendanceImports,
-  notifyCalculationStatusUpdated,
   previewAttendanceFile,
   refreshAttendanceFinalResults,
   saveAttendanceFile,
@@ -2965,7 +2965,7 @@ export default function AttendancePage({
       if(completed.status!=="completed") throw new Error("Operation paused. Resume from the saved checkpoint.");
       setEventsDialogJob(null);
       eventsDialogCacheRef.current.clear();
-      notifyCalculationStatusUpdated();
+
       await handleOpenEventsDialog(result,true);
       if ((completed.result as {requiresTableRefresh?:boolean} | null)?.requiresTableRefresh) void refreshAffectedFinalResults(result);
       toast.success("Saved attendance adjustments completed.");
@@ -4876,7 +4876,7 @@ export default function AttendancePage({
                 {eventsDialogResult?.name || eventsDialogResult?.student_id}
               </DialogTitle>
               <DialogDescription>
-                Review this student's attended and missed events for the selected school year.{canAdjustEventAttendance ? " Click + next to a missed event or − next to an attended event. Tick several events and use Add selected / Subtract selected, or Add all / Subtract all. Totals, Calculate and Fines update automatically. Uploaded files are never changed." : ""}
+                Review this student's attended and missed events for the selected school year.{canAdjustEventAttendance ? " Click + next to a missed event or − next to an attended event. Tick several events and use Add selected / Subtract selected, or Add all / Subtract all. Totals and Fines update automatically. Uploaded files are never changed." : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-5">
@@ -5484,7 +5484,7 @@ export default function AttendancePage({
                 <li>On the student's row, click <strong>Events (attended / expected)</strong>.</li>
                 <li>Click <strong>+</strong> next to a missed event to mark it attended, or <strong>−</strong> next to an attended event to mark it missed.</li>
                 <li>To change several events at once, tick them and click <strong>Add selected</strong> / <strong>Subtract selected</strong>, or use <strong>Add all</strong> / <strong>Subtract all</strong>.</li>
-                <li>Totals, Calculate and Fines update automatically. Uploaded files are never changed.</li>
+                <li>Totals and Fines update automatically. Uploaded files are never changed.</li>
               </ol>
               <p>Every student on the masterlist is listed here, including students with no scans yet. They start with all expected events marked absent.</p>
             </aside>
@@ -5492,6 +5492,7 @@ export default function AttendancePage({
           <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="text-lg font-semibold">Final attendance results</h2>
+              {getStoredUser()?.role === "admin" && <CustomScopePreview schoolYearId={selectedSchoolYearId === ALL_YEARS_VALUE ? "" : selectedSchoolYearId} yearLabel={selectedSchoolYearLabel} imports={imports} />}
               <p className="text-sm text-muted-foreground">
                 Uploaded and manual attendance are merged by Student ID.
               </p>
