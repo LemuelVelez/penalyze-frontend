@@ -935,6 +935,7 @@ type AttendancePageProps = {
   initialRepositoryReview?: RepositoryAttendanceReview;
   initialLocalReview?: {college:string;files:File[]};
   initialRowMasterlistOverrides?: Array<Record<string,string>>;
+  initialRowMasterlistIdentities?: Array<Record<string,{studentId:string;name:string}>>;
   initialMasterlistStudents?: MasterlistRow[];
   initialReviewSchoolYearId?: string;
   onReviewClose?: () => void;
@@ -946,7 +947,7 @@ type AttendancePageProps = {
 export default function AttendancePage({
   reviewOnly = false,
   initialRepositoryReview,
-  initialLocalReview, initialRowMasterlistOverrides, initialMasterlistStudents, initialReviewSchoolYearId, onReviewClose, onReviewSaved,
+  initialLocalReview, initialRowMasterlistOverrides, initialRowMasterlistIdentities, initialMasterlistStudents, initialReviewSchoolYearId, onReviewClose, onReviewSaved,
   onRepositoryReviewClose,
   onRepositoryReviewSaved,
 }: AttendancePageProps = {}) {
@@ -1821,11 +1822,21 @@ export default function AttendancePage({
           };
 
           let reviewedDetails=details;
-          if(useInitialOverrides && metadataSchoolYearId===initialReviewSchoolYearId){
-            const overrides=initialRowMasterlistOverrides?.[nextFiles.indexOf(nextFile)]??{};
-            for(const [rowNumber,studentNumber] of Object.entries(overrides)){
+          if(useInitialOverrides){
+            const originalFileIndex=nextFiles.indexOf(nextFile);
+            const overrides=initialRowMasterlistOverrides?.[originalFileIndex]??{};
+            const identities=initialRowMasterlistIdentities?.[originalFileIndex];
+            if(Object.keys(overrides).length && metadataSchoolYearId!==initialReviewSchoolYearId){
+              toast.error(`${nextFile.name}: Review term changed. Choose the students again before saving.`);
+            } else for(const [rowNumber,studentNumber] of Object.entries(overrides)){
               const student=initialMasterlistStudents?.find(row=>row.student_number===studentNumber);
-              if(student)reviewedDetails=applyMasterlistSelectionToDetails(reviewedDetails,Number(rowNumber),student,defaultCollege);
+              const row=reviewedDetails.previewRows.find(r=>r.rowNumber===Number(rowNumber));
+              const original=row?.masterlist_original??row,expected=identities?.[rowNumber];
+              if(!student||!original||(identities&&(!expected||original.studentId!==expected.studentId||original.name!==expected.name))){
+                toast.error(`${nextFile.name}: Row ${rowNumber} changed or its student is unavailable. Review it again.`);
+                continue;
+              }
+              reviewedDetails=applyMasterlistSelectionToDetails(reviewedDetails,Number(rowNumber),student,defaultCollege);
             }
           }
           return [fileKey, reviewedDetails] as const;
@@ -3743,7 +3754,7 @@ export default function AttendancePage({
               {repositoryReviewCount > 0 && progress?.stage === "cancelled" && (
                 <div className="lg:col-span-5 rounded-xl border p-3 text-sm space-y-2">
                   <p>Do not submit the files again. Return to Repository Sync to resume the saved operation. If no job exists, verify the workbook status before reopening the review.</p>
-                  <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.();onReviewClose?.(); }}>Return to Repository Sync</Button>
+                  <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.();onReviewClose?.(); }}>{initialLocalReview?"Return to Discrepancy Resolver":"Return to Repository Sync"}</Button>
                 </div>
               )}
               <div

@@ -1,5 +1,10 @@
 # Attendance Discrepancy Resolver + redundant processing removal
 
+## Follow-up changes in this overlay
+- Follow-up against the supplied archive: `src/pages/main/attendance-discrepancies.tsx` and `src/pages/main/attendance.tsx` changed. The supplied archive already contained the resolver route, navigation, API client and Final Attendance link; those unchanged files are intentionally not included in this overlay.
+- Import hand-off now passes the original identity for each chosen row. The wizard skips stale row overrides or overrides belonging to a different term, displays an error, and leaves the normal review controls available. Local/repository choices must be cleared explicitly before changing the source selection or rescanning.
+- The bulk dialog retains the school-year/issue/import scope used in its dry run. College and text filters are not part of the bulk endpoint contract. Saved pagination returns to a valid page when its last item is resolved.
+
 Separate increment; Phase 6–10 roadmap below is unchanged. No tests, builds, npm, tsc, vite, linters or verification passes were run, as requested.
 
 ## Scope
