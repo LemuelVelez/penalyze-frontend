@@ -4,8 +4,6 @@ import { toast } from "sonner";
 
 import {
   deleteAllAttendanceImports,
-  deleteAttendanceFinalResultsByIds,
-  deleteAttendanceFinalResultsBySchoolYear,
   deleteAttendanceImportsByIds,
   getAttendanceImportDeleteImpact,
   restoreAttendanceImport,
@@ -41,8 +39,6 @@ import {
 } from "../../api/schoolYears";
 import type { SchoolSemester, SchoolYearDeleteImpact, SchoolYearRecord } from "../../api/schoolYears";
 import {
-  deletePenaltyResultsByIds,
-  deletePenaltyResultsBySchoolYear,
   listAllPenaltyResults,
 } from "../../api/fines";
 import type { PenaltyResultRecord } from "../../api/fines";
@@ -362,9 +358,6 @@ export default function HistoryPage() {
   }, [selectedRecords]);
 
   const isDeletingUploadedFiles = deletingRecordGroup === "uploadedFiles";
-  const isDeletingPenaltyResults = deletingRecordGroup === "penaltyResults";
-  const isDeletingFinalResults =
-    deletingRecordGroup === "finalAttendanceResults";
   const isDeletingManualRecords =
     deletingRecordGroup === "manualAttendanceRecords";
 
@@ -1209,63 +1202,6 @@ export default function HistoryPage() {
     }
   }
 
-  async function handleDeleteSelectedPenaltyResults() {
-    const existingIds = new Set(penaltyResults.map((item) => item.id));
-    const selectedIds = selectedRecords.penaltyResultIds.filter((id) =>
-      existingIds.has(id),
-    );
-
-    await deleteRecordGroupByIds({
-      groupKey: "penaltyResults",
-      ids: selectedIds,
-      emptyMessage: "Please select at least one penalty result to delete.",
-      successMessage: "Selected penalty results deleted.",
-      deleteRecords: deletePenaltyResultsByIds,
-    });
-  }
-
-  async function handleDeleteAllPenaltyResults() {
-    await deleteRecordGroup({
-      groupKey: "penaltyResults",
-      count: penaltyResults.length,
-      emptyMessage: "No penalty results to delete.",
-      successMessage: "All penalty results deleted.",
-      deleteRecords: () =>
-        selectedSchoolYearId
-          ? deletePenaltyResultsBySchoolYear(selectedSchoolYearId)
-          : deletePenaltyResultsByIds(penaltyResults.map((item) => item.id)),
-    });
-  }
-
-  async function handleDeleteSelectedFinalResults() {
-    const existingIds = new Set(finalResults.map((item) => item.id));
-    const selectedIds = selectedRecords.finalResultIds.filter((id) =>
-      existingIds.has(id),
-    );
-
-    await deleteRecordGroupByIds({
-      groupKey: "finalAttendanceResults",
-      ids: selectedIds,
-      emptyMessage:
-        "Please select at least one final attendance result to delete.",
-      successMessage: "Selected final attendance results deleted.",
-      deleteRecords: deleteAttendanceFinalResultsByIds,
-    });
-  }
-
-  async function handleDeleteAllFinalResults() {
-    await deleteRecordGroup({
-      groupKey: "finalAttendanceResults",
-      count: finalResults.length,
-      emptyMessage: "No final attendance results to delete.",
-      successMessage: "All final attendance results deleted.",
-      deleteRecords: () =>
-        selectedSchoolYearId
-          ? deleteAttendanceFinalResultsBySchoolYear(selectedSchoolYearId)
-          : deleteAttendanceFinalResultsByIds(finalResults.map((item) => item.id)),
-    });
-  }
-
   async function handleDeleteSelectedManualRecords() {
     const existingIds = new Set(manualRecords.map((item) => item.id));
     const selectedIds = selectedRecords.manualRecordIds.filter((id) =>
@@ -1584,7 +1520,6 @@ export default function HistoryPage() {
       }
 
       case "penaltyResults": {
-        const ids = filteredPenaltyResults.map((item) => item.id);
 
         return (
           <>
@@ -1595,20 +1530,6 @@ export default function HistoryPage() {
               </DialogDescription>
             </DialogHeader>
             {renderDialogSearchInput("penalty results")}
-            {renderDialogSelectAll("penalty results", "penaltyResultIds", ids)}
-            {renderDialogDeleteActions({
-              isDeleting: isDeletingPenaltyResults,
-              selectedCount: selectedRecords.penaltyResultIds.length,
-              totalCount: penaltyResults.length,
-              selectedTitle: "Delete selected penalty results?",
-              selectedDescription:
-                "This will delete the selected penalty result records.",
-              allTitle: "Delete all penalty results?",
-              allDescription:
-                "This will delete all penalty results for the selected school year.",
-              onDeleteSelected: handleDeleteSelectedPenaltyResults,
-              onDeleteAll: handleDeleteAllPenaltyResults,
-            })}
             <div className="mt-4 space-y-3">
               {penaltyResults.length ? (
                 filteredPenaltyResults.length ? (
@@ -1617,20 +1538,6 @@ export default function HistoryPage() {
                       key={item.id}
                       className="flex gap-3 rounded-xl border bg-card p-3"
                     >
-                      <Checkbox
-                        checked={selectedRecords.penaltyResultIds.includes(
-                          item.id,
-                        )}
-                        onCheckedChange={(value) =>
-                          toggleRecordSelection(
-                            "penaltyResultIds",
-                            item.id,
-                            Boolean(value),
-                          )
-                        }
-                        aria-label={`Select penalty result for ${item.student_id}`}
-                        className="mt-1"
-                      />
                       <div>
                         <p className="font-bold">
                           {item.student_id} • {item.name}
@@ -1654,7 +1561,6 @@ export default function HistoryPage() {
       }
 
       case "finalAttendanceResults": {
-        const ids = filteredFinalResults.map((item) => item.id);
 
         return (
           <>
@@ -1665,24 +1571,6 @@ export default function HistoryPage() {
               </DialogDescription>
             </DialogHeader>
             {renderDialogSearchInput("final attendance results")}
-            {renderDialogSelectAll(
-              "final attendance results",
-              "finalResultIds",
-              ids,
-            )}
-            {renderDialogDeleteActions({
-              isDeleting: isDeletingFinalResults,
-              selectedCount: selectedRecords.finalResultIds.length,
-              totalCount: finalResults.length,
-              selectedTitle: "Delete selected final attendance results?",
-              selectedDescription:
-                "This will delete the selected final attendance result records.",
-              allTitle: "Delete all final attendance results?",
-              allDescription:
-                "This will delete all final attendance results for the selected school year.",
-              onDeleteSelected: handleDeleteSelectedFinalResults,
-              onDeleteAll: handleDeleteAllFinalResults,
-            })}
             <div className="mt-4 space-y-3">
               {finalResults.length ? (
                 filteredFinalResults.length ? (
@@ -1691,20 +1579,6 @@ export default function HistoryPage() {
                       key={item.id}
                       className="flex gap-3 rounded-xl border bg-card p-3"
                     >
-                      <Checkbox
-                        checked={selectedRecords.finalResultIds.includes(
-                          item.id,
-                        )}
-                        onCheckedChange={(value) =>
-                          toggleRecordSelection(
-                            "finalResultIds",
-                            item.id,
-                            Boolean(value),
-                          )
-                        }
-                        aria-label={`Select final result for ${item.student_id}`}
-                        className="mt-1"
-                      />
                       <div>
                         <p className="font-bold">
                           {item.student_id} • {item.name}

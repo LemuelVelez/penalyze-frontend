@@ -11,7 +11,6 @@ const kindsByPath: Record<string, string[]> = {
   "/manual-attendance": ["manual_batch"],
   "/attendance-requests": ["request_group_review"],
   "/final-attendance": ["final_result_event_batch", "derived_refresh"],
-  "/calculate": ["derived_refresh"],
   "/fines": ["derived_refresh"],
 };
 const labels: Record<string, string> = {

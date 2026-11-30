@@ -64,7 +64,6 @@ export type RemoveSelectedEventExemptionsProgress = {
     | "removing_exemptions"
     | "syncing_absences"
     | "refreshing_final_results"
-    | "refreshing_calculations"
     | "refreshing_penalties"
     | "finalizing";
   percent: number;
@@ -81,7 +80,6 @@ export type SaveEventExemptionsProgress = {
     | "collecting_students"
     | "syncing_absences"
     | "refreshing_final_results"
-    | "refreshing_calculations"
     | "refreshing_penalties"
     | "finalizing";
   percent: number;
@@ -1114,7 +1112,6 @@ export type StudentEventAttendanceProgress = {
     | "checking_event"
     | "saving_override"
     | "refreshing_final_results"
-    | "refreshing_calculations"
     | "refreshing_penalties"
     | "committing"
     | "completed";
@@ -1440,32 +1437,6 @@ export async function purgeAttendanceImport(importId: string) {
   );
 
   return response.data;
-}
-
-export async function deleteAttendanceFinalResultsByIds(
-  finalResultIds: string[],
-) {
-  const response = await apiRequest<
-    DeletedAttendanceRecordsResult<AttendanceFinalResultRecord>
-  >("/api/attendance/final-results", {
-    method: "DELETE",
-    body: JSON.stringify({ ids: finalResultIds }),
-  });
-
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
-}
-
-export async function deleteAttendanceFinalResultsBySchoolYear(
-  schoolYearId: string,
-) {
-  const response = await apiRequest<
-    DeletedAttendanceRecordsResult<AttendanceFinalResultRecord>
-  >("/api/attendance/final-results", {
-    method: "DELETE",
-    body: JSON.stringify({ schoolYearId }),
-  });
-
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
 }
 
 export async function deleteManualAttendanceRecordsByIds(

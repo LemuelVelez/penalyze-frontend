@@ -5,7 +5,7 @@ import { readProgressStream } from "./progressStream";
 
 export type MasterlistFilters = { schoolYearId?: string; college?: string; yearLevel?: string; program?: string; search?: string; limit?: number; offset?: number; includeUnmatched?: boolean };
 export type MasterlistProgress = {
-  stage: "parsing" | "saving_masterlist" | "reconciling_records" | "remapping_overrides" | "updating_students" | "syncing_absences" | "refreshing_final_results" | "refreshing_calculations" | "refreshing_penalties" | "finalizing";
+  stage: "parsing" | "saving_masterlist" | "reconciling_records" | "remapping_overrides" | "updating_students" | "syncing_absences" | "refreshing_final_results" | "refreshing_penalties" | "finalizing";
   percent: number;
   message: string;
   table?: string;

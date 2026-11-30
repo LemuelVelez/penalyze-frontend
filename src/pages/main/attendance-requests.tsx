@@ -111,7 +111,6 @@ function getReviewStepIndex(
   if (stage === "waiting_for_lock" || stage === "syncing_absences") return 3;
   if (
     stage === "refreshing_final_results" ||
-    stage === "refreshing_calculations" ||
     stage === "refreshing_penalties"
   ) {
     return 4;

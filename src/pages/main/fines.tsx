@@ -6,16 +6,15 @@ import { toast } from "sonner";
 import {
   createPenalty,
   deletePenalty,
-  deletePenaltyResultsByIds,
   getPenaltyResultAbsentEvents,
   listPenalties,
   listAllPenaltyResults,
   listPenaltyResultColleges,
   refreshPenaltyResults,
   seedDefaultPenalties,
-  deletePenaltyResultsBySchoolYear,
   updatePenalty,
-  updatePenaltyResult,
+  createPenaltyResultAdjustment,
+  revokePenaltyResultAdjustment,
 } from "../../api/fines";
 import type {
   PenaltyRecord,
@@ -31,12 +30,10 @@ import {
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
 import { CollegeSelectDialog } from "../../components/college-select-dialog";
-import { ProtectedDeleteDialog } from "../../components/protected-delete-dialog";
 import { SortSelect } from "../../components/sort-select";
 import { LoadingStatus } from "../../components/loading-status";
 import type { LoadingStatusStep } from "../../components/loading-status";
 import { Button } from "../../components/ui/button";
-import { Checkbox } from "../../components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -64,13 +61,7 @@ type PenaltyFormState = {
   prescribedPenalty: string;
 };
 
-type PenaltyResultFormState = {
-  id: string;
-  studentId: string;
-  name: string;
-  noOfAbsences: string;
-  prescribedPenalty: string;
-};
+type PenaltyResultFormState = { id: string; action: "waive" | "override_penalty"; reason: string; prescribedPenalty: string };
 
 type FinesPageLoadProgress = {
   progress: number;
@@ -85,13 +76,7 @@ const emptyPenaltyForm: PenaltyFormState = {
   prescribedPenalty: "",
 };
 
-const emptyPenaltyResultForm: PenaltyResultFormState = {
-  id: "",
-  studentId: "",
-  name: "",
-  noOfAbsences: "0",
-  prescribedPenalty: "",
-};
+const emptyPenaltyResultForm: PenaltyResultFormState = { id: "", action: "waive", reason: "", prescribedPenalty: "" };
 
 const ALL_YEARS_VALUE = ALL_SCHOOL_YEARS_VALUE;
 
@@ -256,11 +241,6 @@ export default function FinesPage() {
   const [penaltyResultForm, setPenaltyResultForm] =
     useState<PenaltyResultFormState>(emptyPenaltyResultForm);
   const [isSavingPenaltyResult, setIsSavingPenaltyResult] = useState(false);
-  const [selectedPenaltyResultIds, setSelectedPenaltyResultIds] = useState<
-    string[]
-  >([]);
-  const [isDeletingPenaltyResults, setIsDeletingPenaltyResults] =
-    useState(false);
   const [reportCollegeDialogOpen, setReportCollegeDialogOpen] = useState(false);
   const [reportCollege, setReportCollege] = useState("");
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
@@ -384,18 +364,6 @@ export default function FinesPage() {
     return filteredPenaltyResults.slice(startIndex, startIndex + pageSize);
   }, [filteredPenaltyResults, currentPage, rowsPerPage]);
 
-  const filteredPenaltyResultIds = useMemo<string[]>(() => {
-    return filteredPenaltyResults
-      .map((result) => String(result.id ?? "").trim())
-      .filter(Boolean);
-  }, [filteredPenaltyResults]);
-
-  const displayedPenaltyResultIds = useMemo<string[]>(() => {
-    return paginatedPenaltyResults
-      .map((result) => String(result.id ?? "").trim())
-      .filter(Boolean);
-  }, [paginatedPenaltyResults]);
-
   const penaltyRangeStart = filteredPenaltyResults.length
     ? rowsPerPage === "all"
       ? 1
@@ -404,12 +372,6 @@ export default function FinesPage() {
   const penaltyRangeEnd = rowsPerPage === "all"
     ? filteredPenaltyResults.length
     : Math.min(currentPage * Number(rowsPerPage), filteredPenaltyResults.length);
-
-  const allDisplayedPenaltyResultsSelected =
-    displayedPenaltyResultIds.length > 0 &&
-    displayedPenaltyResultIds.every((resultId) =>
-      selectedPenaltyResultIds.includes(resultId),
-    );
 
   const summary = useMemo(() => {
     return {
@@ -448,7 +410,6 @@ export default function FinesPage() {
     const isCurrentRequest = () => loadRequestIdRef.current === requestId;
 
     setIsLoading(true);
-    setSelectedPenaltyResultIds([]);
     setPageLoadProgress({
       progress: 5,
       detail: "Loading the active school year and penalty rules first.",
@@ -654,82 +615,6 @@ export default function FinesPage() {
     }
   }
 
-  function handlePenaltyResultSelection(resultId: string, checked: boolean) {
-    setSelectedPenaltyResultIds((current) => {
-      if (checked) return Array.from(new Set([...current, resultId]));
-
-      return current.filter((id) => id !== resultId);
-    });
-  }
-
-  function handleSelectAllPenaltyResults(checked: boolean) {
-    setSelectedPenaltyResultIds((current) => {
-      const pageIds = new Set(displayedPenaltyResultIds);
-      if (!checked) return current.filter((id) => !pageIds.has(id));
-      return Array.from(new Set([...current, ...displayedPenaltyResultIds]));
-    });
-  }
-
-  async function handleDeleteSelectedPenaltyResults() {
-    const resultIds = Array.from(new Set(selectedPenaltyResultIds));
-
-    if (!resultIds.length) {
-      toast.error("Select at least one penalty result.");
-      return;
-    }
-
-    setIsDeletingPenaltyResults(true);
-
-    try {
-      const result = await deletePenaltyResultsByIds(resultIds);
-
-      await loadPageData(selectedSchoolYearId);
-      toast.success(
-        `${result.deletedCount.toLocaleString()} penalty result/s deleted.`,
-      );
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to delete selected penalty results.",
-      );
-    } finally {
-      setIsDeletingPenaltyResults(false);
-    }
-  }
-
-  async function handleDeleteAllPenaltyResults() {
-    const resultIds = Array.from(new Set(filteredPenaltyResultIds));
-
-    if (!resultIds.length) {
-      toast.error("No penalty results to delete.");
-      return;
-    }
-
-    setIsDeletingPenaltyResults(true);
-
-    try {
-      const result =
-        selectedSchoolYearId !== ALL_YEARS_VALUE &&
-        collegeFilter === "__all_colleges__"
-          ? await deletePenaltyResultsBySchoolYear(selectedSchoolYearId)
-          : await deletePenaltyResultsByIds(resultIds);
-
-      await loadPageData(selectedSchoolYearId);
-      toast.success(
-        `${result.deletedCount.toLocaleString()} penalty result/s deleted.`,
-      );
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to delete penalty results.",
-      );
-    } finally {
-      setIsDeletingPenaltyResults(false);
-    }
-  }
-
   async function handleSavePenalty(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -805,83 +690,48 @@ export default function FinesPage() {
     }
   }
 
-  function handleOpenPenaltyResultDialog(result: PenaltyResultRecord) {
-    setPenaltyResultForm({
-      id: result.id,
-      studentId: result.student_id,
-      name: result.name,
-      noOfAbsences: String(result.no_of_absences ?? 0),
-      prescribedPenalty: result.prescribed_penalty ?? "",
-    });
+  function handleOpenPenaltyResultDialog(result: PenaltyResultRecord, action: "waive" | "override_penalty") {
+    setPenaltyResultForm({ id: result.id, action, reason: "", prescribedPenalty: result.prescribed_penalty ?? "" });
     setPenaltyResultDialogOpen(true);
   }
 
   function handlePenaltyResultDialogOpenChange(open: boolean) {
     setPenaltyResultDialogOpen(open);
-
     if (!open) setPenaltyResultForm(emptyPenaltyResultForm);
   }
 
-  async function handleSavePenaltyResult(
-    event: SyntheticEvent<HTMLFormElement>,
-  ) {
+  async function handleSavePenaltyResult(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    const noOfAbsences = Number(penaltyResultForm.noOfAbsences);
-
-    if (!penaltyResultForm.id) {
-      toast.error("Penalty result is required.");
+    const { id, action, reason, prescribedPenalty } = penaltyResultForm;
+    if (!id || reason.trim().length < 3 || (action === "override_penalty" && !prescribedPenalty.trim())) {
+      toast.error("Enter a reason of at least three characters and any required penalty text.");
       return;
     }
-
-    if (!Number.isInteger(noOfAbsences) || noOfAbsences < 0) {
-      toast.error("No. of absences must be a whole number.");
-      return;
-    }
-
-    if (noOfAbsences > 0 && !penaltyResultForm.prescribedPenalty.trim()) {
-      toast.error("Prescribed penalty is required.");
-      return;
-    }
-
-    const currentPenaltyResult = penaltyResults.find(
-      (item) => item.id === penaltyResultForm.id,
-    );
-    const currentCollege = currentPenaltyResult
-      ? getPenaltyResultCollege(currentPenaltyResult)
-      : "";
-
     setIsSavingPenaltyResult(true);
-
     try {
-      const updated = await updatePenaltyResult(penaltyResultForm.id, {
-        studentId: penaltyResultForm.studentId.trim(),
-        name: penaltyResultForm.name.trim(),
-        noOfAbsences,
-        prescribedPenalty: penaltyResultForm.prescribedPenalty.trim(),
-        ...(currentCollege ? { college: currentCollege } : {}),
-      } as Parameters<typeof updatePenaltyResult>[1]);
-
-      setPenaltyResults((current) =>
-        sortPenaltyResultsByBackendEventOrder(
-          current.map((item) =>
-            item.id === penaltyResultForm.id && updated
-              ? mergePenaltyResultUpdate(item, updated)
-              : item,
-          ),
-        ),
-      );
+      const updated = await createPenaltyResultAdjustment(id, { action, reason: reason.trim(), prescribedPenalty: prescribedPenalty.trim() });
+      setPenaltyResults(current => current.map(item => item.id === id ? mergePenaltyResultUpdate(item, updated) : item));
       handlePenaltyResultDialogOpenChange(false);
-      toast.success("Penalty result updated.");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to update penalty result.",
-      );
-    } finally {
-      setIsSavingPenaltyResult(false);
-    }
+      toast.success("Penalty adjustment saved.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Unable to adjust penalty result."); }
+    finally { setIsSavingPenaltyResult(false); }
+  }
+
+  async function handleRevokePenaltyAdjustment(result: PenaltyResultRecord) {
+    if (!result.adjustment_id || !window.confirm("Revoke this penalty adjustment?")) return;
+    try {
+      const updated = await revokePenaltyResultAdjustment(result.id, result.adjustment_id);
+      setPenaltyResults(current => current.map(item => item.id === result.id ? mergePenaltyResultUpdate(item, updated) : item));
+      toast.success("Penalty adjustment revoked.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Unable to revoke adjustment."); }
+  }
+
+  function adjustmentActions(result: PenaltyResultRecord) {
+    return [
+      { label: "Waive", onSelect: () => handleOpenPenaltyResultDialog(result, "waive") },
+      { label: "Override penalty", onSelect: () => handleOpenPenaltyResultDialog(result, "override_penalty") },
+      ...(result.adjustment_id ? [{ label: "Revoke", onSelect: () => void handleRevokePenaltyAdjustment(result) }] : []),
+    ];
   }
 
   function handleOpenCreatePenaltyDialog() {
@@ -1039,62 +889,10 @@ export default function FinesPage() {
               >
                 Fines Report
               </Button>
-              <ProtectedDeleteDialog
-                trigger={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={
-                      !selectedPenaltyResultIds.length ||
-                      isRefreshingResults ||
-                      isDeletingPenaltyResults
-                    }
-                    className="min-h-12 w-full min-w-0 whitespace-normal rounded-2xl px-3 py-2 text-center text-xs font-black 2xl:w-auto 2xl:px-5"
-                  >
-                    {isDeletingPenaltyResults ? "Deleting..." : "Delete Selected"}
-                  </Button>
-                }
-                title="Delete selected penalty results?"
-                description={
-                  <>
-                    This will permanently delete {selectedPenaltyResultIds.length.toLocaleString()} selected penalty result(s). Penalty rules are not deleted. This action cannot be undone.
-                  </>
-                }
-                confirmationPhrase="DELETE SELECTED"
-                confirmLabel="Delete Selected"
-                isPending={isDeletingPenaltyResults}
-                onConfirm={handleDeleteSelectedPenaltyResults}
-              />
-              <ProtectedDeleteDialog
-                trigger={
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={
-                      !filteredPenaltyResultIds.length ||
-                      isRefreshingResults ||
-                      isDeletingPenaltyResults
-                    }
-                    className="min-h-12 w-full min-w-0 whitespace-normal rounded-2xl px-3 py-2 text-center text-xs font-black 2xl:w-auto 2xl:px-5"
-                  >
-                    {isDeletingPenaltyResults ? "Deleting..." : "Delete All"}
-                  </Button>
-                }
-                title="Delete all matching penalty results?"
-                description={
-                  <>
-                    This will permanently delete all {filteredPenaltyResultIds.length.toLocaleString()} penalty result(s) matching the current filters. Penalty rules are not deleted. This action cannot be undone.
-                  </>
-                }
-                confirmationPhrase="DELETE ALL"
-                confirmLabel="Delete All"
-                isPending={isDeletingPenaltyResults}
-                onConfirm={handleDeleteAllPenaltyResults}
-              />
               <Button
                 type="button"
                 onClick={handleRefreshPenaltyResults}
-                disabled={isRefreshingResults || isDeletingPenaltyResults}
+                disabled={isRefreshingResults}
                 className="min-h-12 w-full min-w-0 whitespace-normal rounded-2xl px-3 py-2 text-center font-black 2xl:w-auto 2xl:px-6"
               >
                 {isRefreshingResults
@@ -1154,21 +952,13 @@ export default function FinesPage() {
               </p>
               {activeStudentSearch ? (
                 <p className="min-w-0 text-xs font-medium wrap-anywhere">
-                  Delete All and Fines Report apply to the filtered results.
+                  Fines Report applies to the filtered results.
                 </p>
               ) : null}
             </div>
           </div>
 
           <div className="mt-5 grid min-w-0 grid-cols-1 gap-3 lg:hidden">
-            <label className="flex min-w-0 min-h-11 items-center gap-3 rounded-xl border bg-muted/20 px-3 py-2 text-sm font-semibold">
-              <Checkbox
-                checked={allDisplayedPenaltyResultsSelected}
-                onCheckedChange={(checked) => handleSelectAllPenaltyResults(checked === true)}
-                aria-label="Select all penalty results"
-              />
-              Select all displayed results
-            </label>
             {paginatedPenaltyResults.length ? (
               paginatedPenaltyResults.map((result) => (
                 <article key={result.id} className="min-w-0 rounded-2xl border bg-background p-4">
@@ -1178,14 +968,9 @@ export default function FinesPage() {
                       <p className="mt-1 text-sm font-semibold wrap-anywhere" title={result.name}>{result.name}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <Checkbox
-                        aria-label={`Select ${result.student_id}`}
-                        checked={selectedPenaltyResultIds.includes(result.id)}
-                        onCheckedChange={(checked) => handlePenaltyResultSelection(result.id, checked === true)}
-                      />
                       <ActionMenu
                         ariaLabel={`Actions for ${result.student_id}`}
-                        actions={[{ label: "Edit", onSelect: () => handleOpenPenaltyResultDialog(result) }]}
+                        actions={adjustmentActions(result)}
                       />
                     </div>
                   </div>
@@ -1210,7 +995,7 @@ export default function FinesPage() {
 
                   <div className="mt-4 min-w-0 rounded-xl bg-muted/40 p-3 wrap-anywhere">
                     <p className="text-xs font-bold uppercase text-muted-foreground">Prescribed penalty</p>
-                    <p className="mt-1 text-sm font-semibold wrap-anywhere">{result.prescribed_penalty || "—"}</p>
+                    <p className="mt-1 text-sm font-semibold wrap-anywhere">{result.prescribed_penalty || "—"}{result.adjustment_id && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs font-semibold" title={result.adjustment_reason ?? ""}>Adjusted{result.adjustment_action === "waive" ? " · Waived" : ""}</span>}</p>
                   </div>
                 </article>
               ))
@@ -1236,16 +1021,7 @@ export default function FinesPage() {
             <table className="w-full min-w-245 text-left text-sm">
               <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
                 <tr>
-                  <th className="sticky left-0 z-30 w-12 bg-muted/95 px-4 py-3">
-                    <Checkbox
-                      aria-label="Select all penalty results"
-                      checked={allDisplayedPenaltyResultsSelected}
-                      onCheckedChange={(checked) =>
-                        handleSelectAllPenaltyResults(checked === true)
-                      }
-                    />
-                  </th>
-                  <th className="sticky left-12 z-20 bg-muted/95 px-4 py-3">Student ID</th>
+                  <th className="sticky left-0 z-20 bg-muted/95 px-4 py-3">Student ID</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">College</th>
                   <th className="px-4 py-3">Absences</th>
@@ -1257,19 +1033,7 @@ export default function FinesPage() {
                 {paginatedPenaltyResults.length ? (
                   paginatedPenaltyResults.map((result) => (
                     <tr key={result.id} className="border-t">
-                      <td className="sticky left-0 z-20 bg-background px-4 py-3 align-top">
-                        <Checkbox
-                          aria-label={`Select ${result.student_id}`}
-                          checked={selectedPenaltyResultIds.includes(result.id)}
-                          onCheckedChange={(checked) =>
-                            handlePenaltyResultSelection(
-                              result.id,
-                              checked === true,
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="sticky left-12 z-10 bg-background px-4 py-3 font-black">
+                      <td className="sticky left-0 z-10 bg-background px-4 py-3 font-black">
                         {result.student_id}
                       </td>
                       <td className="px-4 py-3 font-semibold">{result.name}</td>
@@ -1287,17 +1051,12 @@ export default function FinesPage() {
                         </Button>
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {result.prescribed_penalty}
+                        {result.prescribed_penalty}{result.adjustment_id && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs font-semibold" title={result.adjustment_reason ?? ""}>Adjusted{result.adjustment_action === "waive" ? " · Waived" : ""}</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <ActionMenu
                           ariaLabel={`Actions for ${result.student_id}`}
-                          actions={[
-                            {
-                              label: "Edit",
-                              onSelect: () => handleOpenPenaltyResultDialog(result),
-                            },
-                          ]}
+                          actions={adjustmentActions(result)}
                         />
                       </td>
                     </tr>
@@ -1305,7 +1064,7 @@ export default function FinesPage() {
                 ) : (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={6}
                       className="px-4 py-10 text-center text-sm font-semibold text-muted-foreground"
                     >
                       {isLoading ? (
@@ -1513,94 +1272,17 @@ export default function FinesPage() {
         >
           <DialogContent className="min-w-0 max-w-full overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Edit penalty result</DialogTitle>
-              <DialogDescription>
-                Update the selected student's calculated penalty result.
-              </DialogDescription>
+              <DialogTitle>{penaltyResultForm.action === "waive" ? "Waive penalty" : "Override penalty"}</DialogTitle>
+              <DialogDescription>Record a reason without changing attendance totals.</DialogDescription>
             </DialogHeader>
-            <form
-              onSubmit={handleSavePenaltyResult}
-              className="min-w-0 max-w-full rounded-3xl border bg-card p-4 shadow-sm sm:p-5"
-            >
-              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                <label className="min-w-0 space-y-2">
-                  <span className="text-sm font-bold">Student ID</span>
-                  <Input
-                    value={penaltyResultForm.studentId}
-                    onChange={(event) =>
-                      setPenaltyResultForm((current) => ({
-                        ...current,
-                        studentId: event.target.value,
-                      }))
-                    }
-                    className="min-h-12 min-w-0 rounded-2xl"
-                  />
-                </label>
-
-                <label className="min-w-0 space-y-2">
-                  <span className="text-sm font-bold">Name</span>
-                  <Input
-                    value={penaltyResultForm.name}
-                    onChange={(event) =>
-                      setPenaltyResultForm((current) => ({
-                        ...current,
-                        name: event.target.value,
-                      }))
-                    }
-                    className="min-h-12 min-w-0 rounded-2xl"
-                  />
-                </label>
-
-                <label className="min-w-0 space-y-2">
-                  <span className="text-sm font-bold">No. of absences</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={penaltyResultForm.noOfAbsences}
-                    onChange={(event) =>
-                      setPenaltyResultForm((current) => ({
-                        ...current,
-                        noOfAbsences: event.target.value,
-                      }))
-                    }
-                    className="min-h-12 min-w-0 rounded-2xl"
-                  />
-                </label>
-
-
-                <label className="min-w-0 space-y-2 sm:col-span-2">
-                  <span className="text-sm font-bold">Prescribed penalty</span>
-                  <Textarea
-                    value={penaltyResultForm.prescribedPenalty}
-                    onChange={(event) =>
-                      setPenaltyResultForm((current) => ({
-                        ...current,
-                        prescribedPenalty: event.target.value,
-                      }))
-                    }
-                    className="min-h-28 rounded-2xl"
-                  />
-                </label>
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-3">
-                <Button
-                  type="submit"
-                  disabled={isSavingPenaltyResult}
-                  className="min-h-12 w-full min-w-0 whitespace-normal rounded-2xl px-6 font-black sm:w-auto"
-                >
-                  {isSavingPenaltyResult ? "Saving..." : "Update Result"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isSavingPenaltyResult}
-                  onClick={() => handlePenaltyResultDialogOpenChange(false)}
-                  className="min-h-12 w-full min-w-0 whitespace-normal rounded-2xl px-6 font-black sm:w-auto"
-                >
-                  Cancel
-                </Button>
-              </div>
+            <form onSubmit={handleSavePenaltyResult} className="space-y-4">
+              <label className="block space-y-2"><span className="text-sm font-bold">Reason</span>
+                <Textarea required minLength={3} value={penaltyResultForm.reason} onChange={event => setPenaltyResultForm(current => ({ ...current, reason: event.target.value }))} />
+              </label>
+              {penaltyResultForm.action === "override_penalty" && <label className="block space-y-2"><span className="text-sm font-bold">Prescribed penalty</span>
+                <Textarea required value={penaltyResultForm.prescribedPenalty} onChange={event => setPenaltyResultForm(current => ({ ...current, prescribedPenalty: event.target.value }))} />
+              </label>}
+              <Button type="submit" disabled={isSavingPenaltyResult}>{isSavingPenaltyResult ? "Saving..." : "Save adjustment"}</Button>
             </form>
           </DialogContent>
         </Dialog>

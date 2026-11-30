@@ -1,23 +1,91 @@
-# Penalyze — incremental Phase 3 frontend patch
+# Penalyze — phases 1–5 checkpoint
 
-**Incomplete; not production-ready.** Apply the changed-files-only archive to the supplied project roots `penalyze` and `penalyze-backend`. The uploaded baseline already includes a partial Phase 1–2 implementation. No builds, tests, new tests or verification passes were run.
+**Overall status: 50% complete.** Continue at Phase 6, sub-step 1 (server pagination/filtering/sorting). This is an incremental implementation, not a validated or production-ready release. No tests, new tests, builds, npm, tsc, vite, linters or verification passes were run, as requested. Existing baseline changes were retained.
 
-## Changed frontend files in this delivery
+## Phase report
 
-- `src/App.tsx`: removes the Calculation page import; redirects `/calculate` to `/attendance`.
-- `src/pages/main/calculate.tsx`: replaces the old Calculation implementation with a redirect-only module, because a changed-files-only ZIP cannot delete an existing file.
-- `src/components/layout.tsx`: removes the Calculate navigation item, calculation badge, polling and busy state; preserves request-review polling and retry banner.
-- `src/api/attendance.ts`: removes saved calculation API functions, status types, notification event and dispatchers; retains the preview API and preview record type. Full-scope source breakdown fields can be null.
-- `src/api/attendanceRequests.ts`, `src/api/fines.ts`: remove obsolete calculation status notification calls.
-- `src/pages/main/attendance.tsx`: adds admin-only custom-scope preview, removes obsolete dispatcher and Calculation help-text reference.
-- `src/components/custom-scope-preview.tsx`: new read-only dialog with semester-scoped import/source selection, cancellable preview request, results display and export; no save/edit/delete controls.
-- `src/components/exportReport.tsx`: adds a read-only preview spreadsheet export using existing HTML escaping, spreadsheet formula protection and filename helpers.
-- `CHANGES.md`: notes and remaining work.
+| Phase | Status | Key files / remaining work |
+|---|---|---|
+| 1 | Done | BE attendance.service.ts, attendance-maintenance.service.ts, masterlist.service.ts, attendance-requests.service.ts, maintenance-jobs.service.ts, attendance-requests.controller.ts; FE attendance.ts, attendanceRequests.ts, masterlist.ts, attendance.tsx, events.tsx, attendance-requests.tsx, maintenance-jobs-notice.tsx |
+| 2 | Done | BE attendance.service.ts (batch event/year caches, existing deferred penalty read and recovery audit) |
+| 3 | Done | FE deleted src/pages/main/calculate.tsx, retained existing read-only custom preview and /calculate redirect |
+| 4 | Done | BE 056_penalty_result_adjustments.sql, attendance.service.ts, fines.service.ts, schema.model.ts, attendance.controller.ts, fines.controller.ts, server.ts, audit-log.service.ts; FE api/attendance.ts, api/fines.ts, pages/main/attendance.tsx, fines.tsx, history.tsx |
+| 5 | Done | BE attendance.service.ts, attendance-maintenance.service.ts |
+| 6 | Not done | Server pagination/filter/sort, import names endpoint, four frontend paging conversions |
+| 7 | Not done | Version hook, caching, job filters, polling, progress-clear delays, optional masterlist count |
+| 8 | Not done | 057 staging migration, staged import parsing, grouped counts, masterlist normalization cache |
+| 9 | Not done | Admin maintenance page and relocation of rebuild actions |
+| 10 | Not done | Final dead-code cleanup, schema table-role comment, final change report |
 
-## Decisions and remaining work
+## Removed endpoints (this increment)
 
-The preview uses the already-loaded import list and requires one semester; no routine refresh is triggered. Full-scope data comes from canonical results, while custom scopes are calculated temporarily. Existing calculation-source types remain for preview. The old `calculate.tsx` file can be physically removed in a future full-tree cleanup; the overlay replaces its content so it no longer contains the workflow. Calculation badge polling has been removed, but replacement version polling belongs to Phase 7 and is not implemented here.
+- DELETE /api/attendance/final-results
+- DELETE /api/attendance/final-results/:id
+- PUT /api/fines/penalty-results/:id
+- PATCH /api/fines/penalty-results/:id
+- DELETE /api/fines/penalty-results
+- DELETE /api/fines/penalty-results/:id
 
-The previous partial Phase 1–2 changes are unchanged except where Phase 3 directly modifies the same files. The full phase-by-phase report, removed/added endpoints, migrations and limitations are in `penalyze-backend/CHANGES.md`. Phases 4–10 remain outstanding; the old direct final-result and penalty mutation UI still exists. Do not deploy this as a finished redesign.
+## Added endpoints
 
-Overall status: 27% complete
+- POST /api/fines/penalty-results/:id/adjustments (authenticated admin)
+- DELETE /api/fines/penalty-results/:id/adjustments/:adjustmentId (authenticated admin)
+
+## Added migrations
+
+- BE src/database/migration/056_penalty_result_adjustments.sql. No table drops. Existing 055 retained; 057 still outstanding.
+
+## Decisions and limitations
+
+- Phase 1: obsolete display stages removed; persisted `refresh_calculations` checkpoint names retained and mapped to penalties. Bulk attendance edits now use the common pipeline. Scoped planning does not resolve unattached events again.
+- Phase 2: audited routine pipeline calls: no other swallowed post-commit refresh identified outside committed-import finalization; existing job checkpoint/recovery logic retained. Cache manual event lookups and year resolutions by explicit school year or scan date; retain the current penalty read in deferred work.
+- Phase 3: custom scope preview remains preview/export-only. Existing route redirect remains; remove the redundant Calculate source stub.
+- Phase 4: adjustment rows are durable, only one active adjustment per semester/student. Replacing a waiver with an override restores unpaid status; other status values are preserved. Revoke uses the existing browser confirmation interaction; adjustments use required reason dialogs. Status carryover for a student ID correction is handled inside the penalty refresh before stale-row deletion (paid takes precedence over waived, as before). Active adjustment keys move with identity changes. Conflicting active adjustments, duplicate event evidence, or a destination masterlist identity return 409 instead of deleting source evidence; use masterlist reassignment or correct the conflicting records first. Masterlist names must use Last name, Given name format when edited, since separate name fields drive reconciliation. Institution is not a masterlist column and must be corrected in a source record. Unmatched masterlist profiles require reassignment. Non-masterlist student profiles remain global in the legacy students table; attendance, manual evidence, request/fine identity references, overrides and adjustments are explicitly semester-scoped. The global legacy profile can still affect a future rebuild of a different semester; schema redesign is outside this increment. Missing refreshed results roll back instead of returning another semester’s result. Source profile changes involving college/year level use full refresh to avoid stale denominators.
+- Phase 5: eligibility checked before writes. Semester, identity, college or year-level changes and event removals use a full refresh when scope cannot be guaranteed. Non-masterlist and unassigned records retain the existing full-refresh fallback. For event corrections, retained full-key checkpoint fallback for existing maintenance jobs; synchronous calls use a full-year fallback. Manual-batch checkpoints now accept scoped student IDs without reintroducing redundant legacy absence synchronization. Removed direct penalty-result deletes from manual record deletes.
+- No new tests or verification run. Later phases and final cleanup remain outstanding. Apply migration 056 before deploying this increment. The changed-only delivery cannot encode a file deletion: remove `penalyze/src/pages/main/calculate.tsx` from your checkout manually (or use git rm). Full checkpoint archives retain the actual deletion for internal resumption.
+
+## Files changed in this increment (relative to each original archive root)
+
+### penalyze
+
+Modified:
+- `CHANGES.md`
+- `src/api/attendance.ts`
+- `src/api/attendanceRequests.ts`
+- `src/api/fines.ts`
+- `src/api/masterlist.ts`
+- `src/components/maintenance-jobs-notice.tsx`
+- `src/pages/main/attendance-requests.tsx`
+- `src/pages/main/attendance.tsx`
+- `src/pages/main/events.tsx`
+- `src/pages/main/fines.tsx`
+- `src/pages/main/history.tsx`
+
+Added:
+- None
+
+Deleted:
+- `src/pages/main/calculate.tsx`
+
+### penalyze-backend
+
+Modified:
+- `CHANGES.md`
+- `src/controller/attendance-requests.controller.ts`
+- `src/controller/attendance.controller.ts`
+- `src/controller/fines.controller.ts`
+- `src/database/model/schema.model.ts`
+- `src/server.ts`
+- `src/services/attendance-maintenance.service.ts`
+- `src/services/attendance-requests.service.ts`
+- `src/services/attendance.service.ts`
+- `src/services/audit-log.service.ts`
+- `src/services/fines.service.ts`
+- `src/services/maintenance-jobs.service.ts`
+- `src/services/masterlist.service.ts`
+
+Added:
+- `src/database/migration/056_penalty_result_adjustments.sql`
+
+Deleted:
+- None

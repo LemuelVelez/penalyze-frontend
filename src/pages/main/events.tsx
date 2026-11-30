@@ -148,7 +148,7 @@ function buildExemptionSaveSteps(
               ? 4
               : progress.stage === "refreshing_final_results"
                 ? 5
-                : progress.stage === "refreshing_calculations" || progress.stage === "refreshing_penalties"
+                : progress.stage === "refreshing_penalties"
                   ? 6
                   : 7;
 

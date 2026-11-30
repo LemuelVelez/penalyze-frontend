@@ -17,7 +17,6 @@ import {
   getAcceptedAttendanceFileTypes,
   deleteAttendanceImport,
   getAttendanceImportDeleteImpact,
-  deleteAttendanceFinalResultsByIds,
   listAllAttendanceFinalResults,
   listAllAttendanceRecords,
   listAllManualAttendanceRecords,
@@ -58,7 +57,6 @@ import {
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
 import { CollegeSelectDialog } from "../../components/college-select-dialog";
-import { ProtectedDeleteDialog } from "../../components/protected-delete-dialog";
 import { SortSelect } from "../../components/sort-select";
 import { LoadingStatus } from "../../components/loading-status";
 import type { LoadingStatusStep } from "../../components/loading-status";
@@ -989,9 +987,6 @@ export default function AttendancePage({
   const [finalResults, setFinalResults] = useState<
     AttendanceFinalResultRecord[]
   >([]);
-  const [selectedFinalResultIds, setSelectedFinalResultIds] = useState<
-    string[]
-  >([]);
   const [editSourceRecords, setEditSourceRecords] =
     useState<StudentSourceRecordBundle>(emptyStudentSourceRecordBundle);
   const [isLoadingEventsDialogDetails, setIsLoadingEventsDialogDetails] =
@@ -1074,7 +1069,6 @@ export default function AttendancePage({
   const [isSavingFinalResult, setIsSavingFinalResult] = useState(false);
   const [finalResultSaveProgress, setFinalResultSaveProgress] =
     useState<FinalResultSaveProgress | null>(null);
-  const [isDeletingFinalResults, setIsDeletingFinalResults] = useState(false);
   const [deletingImportId, setDeletingImportId] = useState("");
   const [deleteImportTarget, setDeleteImportTarget] =
     useState<AttendanceImportRecord | null>(null);
@@ -1281,11 +1275,6 @@ export default function AttendancePage({
     return displayedFinalResults.slice(startIndex, startIndex + pageSize);
   }, [displayedFinalResults, currentPage, rowsPerPage]);
 
-  const displayedFinalResultIds = useMemo(
-    () => paginatedFinalResults.map((result) => result.id),
-    [paginatedFinalResults],
-  );
-
   const finalResultsRangeStart = displayedFinalResults.length
     ? rowsPerPage === "all"
       ? 1
@@ -1294,13 +1283,6 @@ export default function AttendancePage({
   const finalResultsRangeEnd = rowsPerPage === "all"
     ? displayedFinalResults.length
     : Math.min(currentPage * Number(rowsPerPage), displayedFinalResults.length);
-
-  const allDisplayedFinalResultsSelected = useMemo(() => {
-    if (!displayedFinalResultIds.length) return false;
-
-    const selectedIds = new Set(selectedFinalResultIds);
-    return displayedFinalResultIds.every((id) => selectedIds.has(id));
-  }, [displayedFinalResultIds, selectedFinalResultIds]);
 
   const summary = useMemo(() => {
     const totalStudents = displayedFinalResults.length;
@@ -1412,7 +1394,6 @@ export default function AttendancePage({
     setIsLoadingImports(true);
     setImportsLoadError("");
     setDatabaseBusy(false);
-    setSelectedFinalResultIds([]);
     setPageLoadProgress({
       progress: 5,
       detail: "Checking the active school year before loading attendance data.",
@@ -2700,74 +2681,6 @@ export default function AttendancePage({
     }
   }
 
-  function handleFinalResultSelection(id: string, checked: boolean) {
-    setSelectedFinalResultIds((currentIds) => {
-      if (checked) return Array.from(new Set([...currentIds, id]));
-      return currentIds.filter((currentId) => currentId !== id);
-    });
-  }
-
-  function handleSelectAllFinalResults(checked: boolean) {
-    setSelectedFinalResultIds((currentIds) => {
-      const displayedIdSet = new Set(displayedFinalResultIds);
-
-      if (!checked) {
-        return currentIds.filter((id) => !displayedIdSet.has(id));
-      }
-
-      return Array.from(new Set([...currentIds, ...displayedFinalResultIds]));
-    });
-  }
-
-  async function handleDeleteSelectedFinalResults() {
-    if (!selectedFinalResultIds.length) {
-      toast.error("Select final attendance results to delete.");
-      return;
-    }
-
-    setIsDeletingFinalResults(true);
-
-    try {
-      await deleteAttendanceFinalResultsByIds(selectedFinalResultIds);
-      await loadPageData(selectedSchoolYearId);
-      toast.success("Selected final attendance results deleted.");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to delete selected final attendance results.",
-      );
-    } finally {
-      setIsDeletingFinalResults(false);
-    }
-  }
-
-  async function handleDeleteAllFinalResults() {
-    if (!displayedFinalResults.length) {
-      toast.error("No final attendance results to delete.");
-      return;
-    }
-
-    setIsDeletingFinalResults(true);
-
-    try {
-      await deleteAttendanceFinalResultsByIds(
-        displayedFinalResults.map((result) => result.id),
-      );
-
-      await loadPageData(selectedSchoolYearId);
-      toast.success("All final attendance results deleted.");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to delete all final attendance results.",
-      );
-    } finally {
-      setIsDeletingFinalResults(false);
-    }
-  }
-
   async function handleOpenDeleteAttendanceImport(item: AttendanceImportRecord) {
     setDeleteImportTarget(item);
     setDeleteImportImpact(null);
@@ -2935,7 +2848,7 @@ export default function AttendancePage({
       : progress.stage === "parsing" ? "validating"
       : progress.stage === "reconciling_records" || progress.stage === "syncing_absences" ? "saving_override"
       : progress.stage === "finalizing" ? "committing"
-      : progress.stage === "refreshing_calculations" ? "refreshing_penalties" : progress.stage === "refreshing_final_results" || progress.stage === "refreshing_penalties" ? progress.stage : "validating";
+      : progress.stage === "refreshing_final_results" || progress.stage === "refreshing_penalties" ? progress.stage : "validating";
     setSavingEventProgress(current => current ? {...current,stage,percent:Math.max(current.percent,Math.min(89,progress.percent)),message:progress.message} : current);
   }
 
@@ -5494,7 +5407,7 @@ export default function AttendancePage({
               <h2 className="text-lg font-semibold">Final attendance results</h2>
               {getStoredUser()?.role === "admin" && <CustomScopePreview schoolYearId={selectedSchoolYearId === ALL_YEARS_VALUE ? "" : selectedSchoolYearId} yearLabel={selectedSchoolYearLabel} imports={imports} />}
               <p className="text-sm text-muted-foreground">
-                Uploaded and manual attendance are merged by Student ID.
+                To change a result, correct the source attendance record, manual record or masterlist.
               </p>
             </div>
             <div className="grid w-full gap-2 sm:grid-cols-2 lg:flex lg:w-auto lg:flex-wrap lg:items-center lg:justify-end">
@@ -5546,72 +5459,10 @@ export default function AttendancePage({
               <p className="text-sm font-bold text-muted-foreground">
                 {formatNumber(displayedFinalResults.length)} result/s
               </p>
-              <ProtectedDeleteDialog
-                trigger={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={
-                      isDeletingFinalResults || !selectedFinalResultIds.length
-                    }
-                    className="min-h-10 rounded-xl px-4 text-xs font-semibold"
-                  >
-                    Delete Selected
-                  </Button>
-                }
-                title="Delete selected final attendance results?"
-                description={
-                  <>
-                    This will permanently delete {formatNumber(
-                      selectedFinalResultIds.length,
-                    )} selected final attendance result/s. This action cannot
-                    be undone.
-                  </>
-                }
-                confirmationPhrase="DELETE SELECTED"
-                confirmLabel="Delete Selected"
-                isPending={isDeletingFinalResults}
-                onConfirm={handleDeleteSelectedFinalResults}
-              />
-              <ProtectedDeleteDialog
-                trigger={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={
-                      isDeletingFinalResults || !displayedFinalResults.length
-                    }
-                    className="min-h-10 rounded-xl px-4 text-xs font-semibold"
-                  >
-                    Delete All
-                  </Button>
-                }
-                title="Delete all final attendance results?"
-                description={
-                  <>
-                    This will permanently delete all {formatNumber(
-                      displayedFinalResults.length,
-                    )} displayed final attendance result/s. This action cannot
-                    be undone.
-                  </>
-                }
-                confirmationPhrase="DELETE ALL"
-                confirmLabel="Delete All"
-                isPending={isDeletingFinalResults}
-                onConfirm={handleDeleteAllFinalResults}
-              />
             </div>
           </div>
 
           <div className="grid gap-3 md:grid-cols-2 lg:hidden">
-            <label className="flex min-h-11 items-center gap-3 rounded-xl border bg-muted/20 px-3 py-2 text-sm font-semibold md:col-span-2">
-              <Checkbox
-                checked={allDisplayedFinalResultsSelected}
-                onCheckedChange={(checked) => handleSelectAllFinalResults(checked === true)}
-                aria-label="Select all final attendance results"
-              />
-              Select all displayed results
-            </label>
             {paginatedFinalResults.length ? (
               paginatedFinalResults.map((result) => (
                 <article key={result.id} className="min-w-0 rounded-2xl border bg-background p-4">
@@ -5621,11 +5472,6 @@ export default function AttendancePage({
                       <p className="mt-1 text-sm font-semibold wrap-anywhere" title={result.name}>{result.name}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <Checkbox
-                        checked={selectedFinalResultIds.includes(result.id)}
-                        onCheckedChange={(checked) => handleFinalResultSelection(result.id, checked === true)}
-                        aria-label={`Select final result for ${result.student_id}`}
-                      />
                       <ActionMenu
                         ariaLabel={`Actions for ${result.student_id}`}
                         actions={[{ label: "Edit", onSelect: () => handleOpenEditFinalResult(result) }]}
@@ -5675,16 +5521,7 @@ export default function AttendancePage({
             <table className="w-full min-w-262.5 text-left text-sm">
               <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
                 <tr>
-                  <th className="sticky left-0 z-30 w-12 bg-muted/95 px-4 py-3">
-                    <Checkbox
-                      checked={allDisplayedFinalResultsSelected}
-                      onCheckedChange={(checked) =>
-                        handleSelectAllFinalResults(checked === true)
-                      }
-                      aria-label="Select all final attendance results"
-                    />
-                  </th>
-                  <th className="sticky left-12 z-20 bg-muted/95 px-4 py-3">Student ID</th>
+                  <th className="sticky left-0 z-20 bg-muted/95 px-4 py-3">Student ID</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">College</th>
                   <th className="px-4 py-3">Program</th>
@@ -5699,19 +5536,7 @@ export default function AttendancePage({
                   paginatedFinalResults.map((result) => {
                     return (
                       <tr key={result.id} className="border-t">
-                        <td className="sticky left-0 z-20 bg-background px-4 py-3">
-                          <Checkbox
-                            checked={selectedFinalResultIds.includes(result.id)}
-                            onCheckedChange={(checked) =>
-                              handleFinalResultSelection(
-                                result.id,
-                                checked === true,
-                              )
-                            }
-                            aria-label={`Select final result for ${result.student_id}`}
-                          />
-                        </td>
-                        <td className="sticky left-12 z-10 bg-background px-4 py-3 wrap-break-word font-semibold">
+                        <td className="sticky left-0 z-10 bg-background px-4 py-3 wrap-break-word font-semibold">
                           {result.student_id}
                         </td>
                         <td className="px-4 py-3 wrap-break-word font-semibold">
@@ -5760,7 +5585,7 @@ export default function AttendancePage({
                 ) : (
                   <tr>
                     <td
-                      colSpan={9}
+                      colSpan={8}
                       className="px-4 py-10 text-center text-sm font-semibold text-muted-foreground"
                     >
                       {isLoading

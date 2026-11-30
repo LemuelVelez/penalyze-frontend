@@ -28,6 +28,10 @@ export type PenaltyRecord = {
 };
 
 export type PenaltyResultRecord = {
+  adjustment_id?: string | null;
+  adjustment_action?: "waive" | "override_penalty" | null;
+  adjustment_reason?: string | null;
+  status?: "unpaid" | "paid" | "waived";
   id: string;
   school_year_id: string | null;
   student_id: string;
@@ -59,17 +63,7 @@ export type PenaltyResultAbsentEvents = {
   unattributedAbsences: number;
 };
 
-export type DeletedPenaltyResultsResult = {
-  deletedCount: number;
-  deletedRecords: PenaltyResultRecord[];
-};
-
-export type PenaltyResultUpdateInput = {
-  studentId?: string;
-  name?: string;
-  noOfAbsences: number;
-  prescribedPenalty: string;
-};
+export type PenaltyAdjustmentInput = { action: "waive" | "override_penalty"; reason: string; prescribedPenalty?: string };
 
 export type ZeroAttendanceFinePayload = {
   schoolYearId?: string;
@@ -335,43 +329,14 @@ export async function refreshPenaltyResults(
   return response.data ?? [];
 }
 
-export async function updatePenaltyResult(
-  id: string,
-  input: PenaltyResultUpdateInput,
-) {
-  const response = await apiRequest<PenaltyResultRecord>(
-    `/api/fines/penalty-results/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    },
-  );
-
+export async function createPenaltyResultAdjustment(id: string, input: PenaltyAdjustmentInput) {
+  const response = await apiRequest<PenaltyResultRecord>(`/api/fines/penalty-results/${encodeURIComponent(id)}/adjustments`, { method: "POST", body: JSON.stringify(input) });
   return response.data;
 }
 
-export async function deletePenaltyResultsByIds(penaltyResultIds: string[]) {
-  const response = await apiRequest<DeletedPenaltyResultsResult>(
-    "/api/fines/penalty-results",
-    {
-      method: "DELETE",
-      body: JSON.stringify({ ids: penaltyResultIds }),
-    },
-  );
-
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
-}
-
-export async function deletePenaltyResultsBySchoolYear(schoolYearId: string) {
-  const response = await apiRequest<DeletedPenaltyResultsResult>(
-    "/api/fines/penalty-results",
-    {
-      method: "DELETE",
-      body: JSON.stringify({ schoolYearId }),
-    },
-  );
-
-  return response.data ?? { deletedCount: 0, deletedRecords: [] };
+export async function revokePenaltyResultAdjustment(id: string, adjustmentId: string) {
+  const response = await apiRequest<PenaltyResultRecord>(`/api/fines/penalty-results/${encodeURIComponent(id)}/adjustments/${encodeURIComponent(adjustmentId)}`, { method: "DELETE" });
+  return response.data;
 }
 
 export async function getFineSummary(schoolYearId?: string) {
