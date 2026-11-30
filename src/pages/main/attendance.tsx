@@ -23,6 +23,7 @@ import {
   listAttendanceEvents,
   listAttendanceFinalResults,
   listAttendanceImports,
+  listAttendanceImportNames,
   previewAttendanceFile,
   refreshAttendanceFinalResults,
   saveAttendanceFile,
@@ -422,25 +423,9 @@ function getAttendanceUploadFilenameKey(fileName: string) {
 
 // The imports API paginates in event order, not upload order. Reading just its
 // first page can omit the newest upload (including uploads from another year).
-async function listAllActiveAttendanceImports() {
-  const result: AttendanceImportRecord[] = [];
-  // The API caps import listings at 200; requesting 250 would stop pagination early.
-  const pageSize = 200;
-
-  for (let offset = 0; offset < 50_000; offset += pageSize) {
-    const page = await listAttendanceImports({ limit: pageSize, offset });
-    result.push(...page.filter((item) => !item.deleted_at && item.status === "saved"));
-    if (page.length < pageSize) return result;
-  }
-
-  // An incomplete result must not be presented as a complete recent-upload list
-  // or used to approve uploading an apparent duplicate.
-  throw new Error("Unable to retrieve the complete attendance upload history.");
-}
-
 async function getExistingAttendanceUploadNames() {
-  const imports = await listAllActiveAttendanceImports();
-  return new Set(imports.map((item) => getAttendanceUploadFilenameKey(item.file_name)));
+  const names = await listAttendanceImportNames();
+  return new Set(names.map(getAttendanceUploadFilenameKey));
 }
 
 function getAttendancePreviewCollegeLabels(
@@ -1500,7 +1485,8 @@ export default function AttendancePage({
         return eventRows;
       });
 
-      const importsPromise = listAllActiveAttendanceImports().then((importRows) => {
+      const importsPromise = listAttendanceImports({ limit: 200, offset: 0, recentSavedOnly: true }).then((rows) => {
+        const importRows = rows.filter((item) => !item.deleted_at && item.status === "saved");
         if (!isCurrentRequest()) return importRows;
         // Recent uploads are ordered by actual upload time, not event order.
         setImports(importRows);

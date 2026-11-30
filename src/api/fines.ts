@@ -85,9 +85,15 @@ export type ZeroAttendanceFineResult = {
 type ApiEnvelope<T> = {
   message?: string;
   data?: T;
+  total?: number;
 };
 
 type ListFineOptions = {
+  search?: string;
+  college?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  signal?: AbortSignal;
   schoolYearId?: string;
   studentId?: string;
   limit?: number;
@@ -244,27 +250,46 @@ export async function getStudentFines(studentId: string) {
       limit: 1000,
       offset: 0,
     }),
-    listPenaltyResults({
+    listAllPenaltyResults({
       studentId,
-      limit: 1000,
-      offset: 0,
+      pageSize: 200,
+      maxPages: 5,
     }).catch(() => [] as PenaltyResultRecord[]),
   ]);
 
   return [...fines, ...penaltyResults.map(penaltyResultToFineRecord)];
 }
 
+export async function listPenaltyResultsPage(options: ListFineOptions = {}) {
+  const query = buildSearchParams({
+    schoolYearId: options.schoolYearId,
+    studentId: options.studentId,
+    college: options.college,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    limit: options.limit ?? 50,
+    offset: options.offset ?? 0,
+  });
+  const response = await apiRequest<PenaltyResultRecord[]>(`/api/fines/penalty-results${query}`, { signal: options.signal });
+  return { rows: response.data ?? [], total: response.total ?? 0 };
+}
+
 export async function listPenaltyResults(options: ListFineOptions = {}) {
   const query = buildSearchParams({
     schoolYearId: options.schoolYearId,
     studentId: options.studentId,
-    limit: options.limit ?? 5000,
+    college: options.college,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    limit: Math.min(200, options.limit ?? 200),
     offset: options.offset ?? 0,
   });
 
   const response = await apiRequest<PenaltyResultRecord[]>(
     `/api/fines/penalty-results${query}`,
-  );
+    { signal: options.signal },  );
   return response.data ?? [];
 }
 
@@ -278,14 +303,14 @@ export async function listAllPenaltyResults(options: ListFineOptions & {
     page: number;
   }) => void | Promise<void>;
 } = {}) {
-  const pageSize = options.pageSize ?? 500;
-  const maxPages = options.maxPages ?? 100;
+  const requestedPageSize = Math.max(1, Math.floor(options.pageSize ?? 500));
+  const pageSize = Math.min(200, requestedPageSize);
+  const maxPages = Math.ceil((options.maxPages ?? 100) * requestedPageSize / pageSize);
   const rows: PenaltyResultRecord[] = [];
 
   for (let page = 0; page < maxPages; page += 1) {
     const pageRows = await listPenaltyResults({
-      schoolYearId: options.schoolYearId,
-      studentId: options.studentId,
+      ...options,
       limit: pageSize,
       offset: page * pageSize,
     });

@@ -713,7 +713,7 @@ export default function HistoryPage() {
         onPage: ({ rows, pageRows, page }) => {
           if (!isCurrentRequest()) return;
           setPenaltyResults(rows);
-          const done = pageRows.length < 500;
+          const done = pageRows.length < 200;
           updatePageLoadStep(
             "Penalty results",
             done ? "done" : "loading",

@@ -507,7 +507,7 @@ export default function FinesPage() {
           if (!isCurrentRequest()) return;
           const sortedRows = sortPenaltyResultsByBackendEventOrder(rows);
           setPenaltyResults(sortedRows);
-          const isLastPage = pageRows.length < 500;
+          const isLastPage = pageRows.length < 200;
           updatePageLoadStep(
             "Penalty results",
             isLastPage ? "done" : "loading",

@@ -533,9 +533,14 @@ export type ManualAttendanceBulkSaveResult = {
 type ApiEnvelope<T> = {
   message?: string;
   data?: T;
+  total?: number;
 };
 
 type ListOptions = {
+  search?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  importId?: string;
   schoolYearId?: string;
   studentId?: string;
   studentName?: string;
@@ -549,6 +554,7 @@ type ListOptions = {
   limit?: number;
   offset?: number;
   includeDeleted?: boolean;
+  recentSavedOnly?: boolean;
   includeMissedEvents?: boolean;
   includeEventDetails?: boolean;
   eventDetailsCursor?: string;
@@ -943,9 +949,30 @@ export async function getAttendanceDashboardOverview(options: {
   };
 }
 
+export async function listAttendanceRecordsPage(options: ListOptions = {}) {
+  const query = buildSearchParams({
+    schoolYearId: options.schoolYearId,
+    limit: options.limit ?? 50,
+    offset: options.offset ?? 0,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    studentId: options.studentId,
+    eventId: options.eventId,
+    importIds: options.importIds?.join(","),
+    college: options.college,
+    zeroAttendanceOnly: options.zeroAttendanceOnly ? "true" : undefined,
+  });
+  const response = await apiRequest<AttendanceRecord[]>(`/api/attendance${query}`, { signal: options.signal });
+  return { rows: response.data ?? [], total: response.total ?? 0 };
+}
+
 export async function listAttendanceRecords(options: ListOptions = {}) {
   const query = buildSearchParams({
     schoolYearId: options.schoolYearId,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
     limit: options.limit ?? 100,
     offset: options.offset ?? 0,
     studentId: options.studentId,
@@ -1023,9 +1050,38 @@ export async function getStudentAttendanceRecords(studentId: string) {
   });
 }
 
+export async function listAttendanceFinalResultsPage(options: ListOptions = {}) {
+  const query = buildSearchParams({
+    schoolYearId: options.schoolYearId,
+    limit: options.limit ?? 50,
+    offset: options.offset ?? 0,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    studentId: options.studentId,
+    studentName: options.studentName,
+    studentCollege: options.studentCollege,
+    studentProgram: options.studentProgram,
+    studentYearLevel: options.studentYearLevel,
+    college: options.college,
+    importId: options.importId,
+    includeMissedEvents: options.includeMissedEvents ? "true" : undefined,
+    includeEventDetails: options.includeEventDetails ? "true" : undefined,
+    eventDetailsCursor: options.eventDetailsCursor,
+    eventDetailsPageSize: options.eventDetailsPageSize,
+    consolidatedOnly: options.consolidatedOnly ? "true" : undefined,
+  });
+  const response = await apiRequest<AttendanceFinalResultRecord[]>(`/api/attendance/final-results${query}`, { signal: options.signal });
+  return { rows: response.data ?? [], total: response.total ?? 0 };
+}
+
 export async function listAttendanceFinalResults(options: ListOptions = {}) {
   const query = buildSearchParams({
     schoolYearId: options.schoolYearId,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    importId: options.importId,
     limit: options.limit ?? 100,
     offset: options.offset ?? 0,
     studentId: options.studentId,
@@ -1300,9 +1356,28 @@ export async function previewCalculationResults(
   return response.data ?? [];
 }
 
+export async function listManualAttendanceRecordsPage(options: ListOptions = {}) {
+  const query = buildSearchParams({
+    schoolYearId: options.schoolYearId,
+    limit: options.limit ?? 50,
+    offset: options.offset ?? 0,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
+    studentId: options.studentId,
+    eventId: options.eventId,
+    college: options.college,
+  });
+  const response = await apiRequest<ManualAttendanceRecord[]>(`/api/attendance/manual-records${query}`, { signal: options.signal });
+  return { rows: response.data ?? [], total: response.total ?? 0 };
+}
+
 export async function listManualAttendanceRecords(options: ListOptions = {}) {
   const query = buildSearchParams({
     schoolYearId: options.schoolYearId,
+    search: options.search,
+    sort: options.sort,
+    order: options.order,
     limit: options.limit ?? 100,
     offset: options.offset ?? 0,
     studentId: options.studentId,
@@ -1349,15 +1424,22 @@ export async function listAllManualAttendanceRecords(
   return rows;
 }
 
+export async function listAttendanceImportNames(options: Pick<ListOptions, "schoolYearId" | "signal"> = {}) {
+  const query = buildSearchParams({ schoolYearId: options.schoolYearId });
+  const response = await apiRequest<string[]>(`/api/attendance/imports/names${query}`, { signal: options.signal });
+  return response.data ?? [];
+}
+
 export async function listAttendanceImports(
   options: Pick<
     ListOptions,
-    "schoolYearId" | "limit" | "offset" | "includeDeleted" | "signal"
+    "schoolYearId" | "limit" | "offset" | "includeDeleted" | "recentSavedOnly" | "signal"
   > = {},
 ) {
   const query = buildSearchParams({
     schoolYearId: options.schoolYearId,
     includeDeleted: options.includeDeleted ? "true" : undefined,
+    recentSavedOnly: options.recentSavedOnly ? "true" : undefined,
     limit: options.limit ?? 50,
     offset: options.offset ?? 0,
   });
