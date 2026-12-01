@@ -147,12 +147,17 @@ export function getPublicStudentRecords(
 export type AttendanceRequestStatus = "pending" | "approved" | "rejected";
 export type AttendanceRequestType = "event_review" | "details_correction" | "zero_attendance";
 
+export type AttendanceEvidenceType = "rep_conversation" | "letter_with_rep_photo";
+
 export type AttendanceRequestEvent = {
   id: string;
   request_id: string;
   event_id: string | null;
   event_name: string;
   evidence_url: string;
+  evidence_type: AttendanceEvidenceType | null;
+  evidence_photo_url: string | null;
+  evidence_datetime_confirmed: boolean;
   created_at: string;
 };
 
@@ -217,6 +222,9 @@ type AttendanceRequestEventInput = {
   eventId: string;
   eventName?: string;
   evidenceUrl: string;
+  evidenceType: AttendanceEvidenceType;
+  evidencePhotoUrl?: string;
+  evidenceDateTimeConfirmed: true;
 };
 
 export type CreateAttendanceRequestInput =

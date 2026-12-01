@@ -296,6 +296,9 @@ function RequestDetails({
                   <h3 className="text-sm font-black uppercase tracking-wide">
                     Claimed events and evidence
                   </h3>
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Check that the date and time are visible in the image before approving.
+                  </p>
                   {request.events.map((event) => {
                     const isRemovingThisEvent = removingEventId === event.id;
                     const isLastEvent = request.events.length === 1;
@@ -304,6 +307,16 @@ function RequestDetails({
                       Boolean(removingEventId) ||
                       reviewingId === request.id;
 
+                    const evidenceLinks = [
+                      {
+                        label: event.evidence_type === "rep_conversation" ? "Conversation screenshot" : event.evidence_type === "letter_with_rep_photo" ? "Signed letter/note" : "Open Evidence",
+                        url: event.evidence_url,
+                      },
+                      ...(event.evidence_type === "letter_with_rep_photo" && event.evidence_photo_url
+                        ? [{ label: "Photo with College Representative", url: event.evidence_photo_url }]
+                        : []),
+                    ];
+
                     return (
                       <div
                         key={event.id}
@@ -311,38 +324,40 @@ function RequestDetails({
                       >
                         <div className="min-w-0">
                           <p className="font-black">{event.event_name}</p>
-                          <p className="mt-1 break-all text-xs text-muted-foreground">
-                            {event.evidence_url}
-                          </p>
+                          <Badge variant="secondary" className="mt-2 rounded-full font-black">
+                            {event.evidence_type === "rep_conversation" ? "Rep conversation screenshot" : event.evidence_type === "letter_with_rep_photo" ? "Signed letter/note + rep photo" : "Legacy link"}
+                          </Badge>
+                          {evidenceLinks.map((link) => (
+                            <p key={link.label} className="mt-1 break-all text-xs text-muted-foreground">
+                              {link.label}: {link.url}
+                            </p>
+                          ))}
+                          {event.evidence_datetime_confirmed ? (
+                            <p className="mt-2 text-xs font-semibold text-muted-foreground">Date/time visible: confirmed by student</p>
+                          ) : null}
                         </div>
                         <div className="shrink-0 space-y-1 text-right">
                           <ActionMenu
                             ariaLabel={`Actions for ${event.event_name}`}
-                            actions={[
-                              {
-                                label: (
-                                  <span className="font-black text-sky-700 dark:text-sky-300">
-                                    Open Evidence
-                                  </span>
-                                ),
-                                disabled: isRemovingThisEvent || !event.evidence_url,
-                                onSelect: () => {
-                                  if (!event.evidence_url) return;
-                                  let host = "";
-                                  try {
-                                    const url = new URL(event.evidence_url);
-                                    if (url.protocol !== "https:") return;
-                                    host = url.hostname;
-                                  } catch { return; }
-                                  if (!window.confirm(`You are about to open an external evidence link on ${host}. Only enter your credentials on trusted websites. Continue?`)) return;
-                                  window.open(
-                                    event.evidence_url,
-                                    "_blank",
-                                    "noopener,noreferrer",
-                                  );
-                                },
+                            actions={evidenceLinks.map((link) => ({
+                              label: (
+                                <span className="font-black text-sky-700 dark:text-sky-300">
+                                  {link.label}
+                                </span>
+                              ),
+                              disabled: isRemovingThisEvent || !link.url,
+                              onSelect: () => {
+                                if (!link.url) return;
+                                let host = "";
+                                try {
+                                  const url = new URL(link.url);
+                                  if (url.protocol !== "https:") return;
+                                  host = url.hostname;
+                                } catch { return; }
+                                if (!window.confirm(`You are about to open an external evidence link on ${host}. Only enter your credentials on trusted websites. Continue?`)) return;
+                                window.open(link.url, "_blank", "noopener,noreferrer");
                               },
-                            ]}
+                            }))}
                             deleteAction={
                               request.status === "pending"
                                 ? {
@@ -419,6 +434,10 @@ export default function AttendanceRequestsPage() {
   const [groupConfirmation, setGroupConfirmation] = useState(false);
   const [groupProgress, setGroupProgress] = useState<ReviewProgressState | null>(null);
   const [groupSubmitting, setGroupSubmitting] = useState(false);
+  const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
+  const [bulkApproveNote, setBulkApproveNote] = useState("");
+  const [bulkApproveRunning, setBulkApproveRunning] = useState(false);
+  const [bulkApproveProgress, setBulkApproveProgress] = useState<{ progress: number; detail: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [pageLoadProgress, setPageLoadProgress] =
     useState<RequestsLoadProgress | null>(null);
@@ -442,11 +461,14 @@ export default function AttendanceRequestsPage() {
         String(request.student_id ?? "").toLowerCase().includes(normalizedSearch) ||
         String(request.name ?? "").toLowerCase().includes(normalizedSearch);
 
-      return matchesDate && matchesStudent;
+      const matchesStatus = statusFilter === ALL_STATUSES || request.status === statusFilter;
+      const matchesType = requestTypeFilter === ALL_REQUEST_TYPES || request.request_type === requestTypeFilter;
+      const matchesSchoolYear = schoolYearFilter === ALL_SCHOOL_YEARS_VALUE || request.school_year_id === schoolYearFilter;
+      return matchesDate && matchesStudent && matchesStatus && matchesType && matchesSchoolYear;
     });
 
     return sortByDate(filtered, (request) => request.created_at, sortOrder);
-  }, [requests, fromDate, toDate, studentSearch, sortOrder]);
+  }, [requests, fromDate, toDate, studentSearch, sortOrder, statusFilter, requestTypeFilter, schoolYearFilter]);
 
   const requestGroups = useMemo<RequestGroup[]>(() => {
     const groups = new Map<string, RequestGroup>();
@@ -539,6 +561,19 @@ export default function AttendanceRequestsPage() {
     () => filteredRequests.filter((request) => request.status === "pending").length,
     [filteredRequests],
   );
+
+  const bulkPendingGroups = requestGroups.filter((group) => group.pendingRequests.length > 0);
+  const bulkApproveDisabled = !pendingCount || isLoading || Boolean(reviewingId) || groupSubmitting || bulkApproveRunning || Boolean(removingEventId);
+
+  useEffect(() => {
+    if (!bulkApproveRunning) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [bulkApproveRunning]);
 
   const loadRequests = useCallback(async () => {
     const requestId = loadRequestIdRef.current + 1;
@@ -910,6 +945,82 @@ export default function AttendanceRequestsPage() {
     }
   }
 
+  function closeBulkApprove() {
+    if (bulkApproveRunning) return;
+    setBulkApproveOpen(false);
+    setBulkApproveNote("");
+    setBulkApproveProgress(null);
+  }
+
+  async function handleApproveAll() {
+    if (bulkApproveDisabled) return;
+    const groups = bulkPendingGroups.map((group) => ({
+      studentId: group.studentId,
+      requestIds: group.pendingRequests.map((request) => request.id),
+    }));
+    const totalStudents = groups.length;
+    if (!totalStudents) return;
+    const reviewNote = bulkApproveNote.trim() || undefined;
+    const failures: Array<{ studentId: string; message: string }> = [];
+    const totals = {
+      approvedCount: 0,
+      appliedEventCount: 0,
+      createdAttendanceCount: 0,
+      updatedRowCount: 0,
+      autoClosedCount: 0,
+      removedExemptedEventCount: 0,
+    };
+    setBulkApproveRunning(true);
+    try {
+      for (let completedStudents = 0; completedStudents < totalStudents; completedStudents++) {
+        const group = groups[completedStudents];
+        const detail = `Approving student ${completedStudents + 1} of ${totalStudents} (${group.studentId})`;
+        setBulkApproveProgress({ progress: completedStudents / totalStudents * 100, detail: `${detail} — Starting group approval.` });
+        try {
+          const result = await reviewAttendanceRequestGroupWithProgress({
+            studentId: group.studentId,
+            requestIds: group.requestIds,
+            status: "approved",
+            reviewNote,
+          }, (progress) => {
+            setBulkApproveProgress({
+              progress: (completedStudents + progress.percent / 100) / totalStudents * 100,
+              detail: `${detail} — ${progress.message}`,
+            });
+          });
+          if (!result) throw new Error("Attendance request group review finished without a result.");
+          totals.approvedCount += result.approvedCount ?? 0;
+          totals.appliedEventCount += result.appliedEventCount ?? 0;
+          totals.createdAttendanceCount += result.createdAttendanceCount ?? 0;
+          totals.updatedRowCount += result.updatedRowCount ?? 0;
+          totals.autoClosedCount += result.autoClosedCount ?? 0;
+          totals.removedExemptedEventCount += result.removedExemptedEventCount ?? 0;
+        } catch (error) {
+          failures.push({ studentId: group.studentId, message: error instanceof Error ? error.message : "Unable to review attendance request group." });
+        }
+        setBulkApproveProgress({ progress: (completedStudents + 1) / totalStudents * 100, detail: `Processed student ${completedStudents + 1} of ${totalStudents} (${group.studentId}).` });
+      }
+      setBulkApproveProgress({ progress: 100, detail: "Group approvals finished. Refreshing the request list." });
+      await loadRequests();
+      toast.success(
+        `${totals.approvedCount} approved, ${totals.appliedEventCount} event(s) applied, ` +
+        `${totals.createdAttendanceCount} attendance record(s) added, ${totals.updatedRowCount} row(s) updated, ` +
+        `${totals.autoClosedCount} request(s) auto-closed by exemption, ${totals.removedExemptedEventCount} exempted event(s) removed.`,
+      );
+      if (failures.length) {
+        toast.error(`${failures.length} student(s) failed approval.`, {
+          description: failures.slice(0, 5).map(({ studentId, message }) => `${studentId}: ${message}`).join("; ") +
+            (failures.length > 5 ? `; and ${failures.length - 5} more.` : ""),
+        });
+      }
+    } finally {
+      setBulkApproveRunning(false);
+      setBulkApproveOpen(false);
+      setBulkApproveNote("");
+      setBulkApproveProgress(null);
+    }
+  }
+
   return (
     <main className="mx-auto w-full min-w-0 max-w-400 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <header className="page-heading space-y-2">
@@ -947,12 +1058,20 @@ export default function AttendanceRequestsPage() {
           </p>
           <p className="mt-1 text-3xl font-black">{pendingCount}</p>
         </div>
-        <div className="flex items-end justify-end">
+        <div className="flex flex-wrap items-end justify-end gap-2">
+          <Button
+            type="button"
+            onClick={() => setBulkApproveOpen(true)}
+            disabled={bulkApproveDisabled}
+            className="min-h-11 w-full rounded-xl font-black bg-emerald-600! text-white! hover:bg-emerald-700! sm:w-auto"
+          >
+            Approve All ({pendingCount})
+          </Button>
           <Button
             type="button"
             variant="outline"
             onClick={() => void loadRequests()}
-            disabled={isLoading}
+            disabled={isLoading || bulkApproveRunning}
             className="min-h-11 w-full rounded-xl sm:w-auto"
           >
             {isLoading ? "Loading..." : "Refresh"}
@@ -1437,6 +1556,43 @@ export default function AttendanceRequestsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={bulkApproveOpen}
+        onOpenChange={(open) => { if (!open) closeBulkApprove(); }}
+      >
+        <AlertDialogContent onEscapeKeyDown={(event) => { if (bulkApproveRunning) event.preventDefault(); }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{bulkApproveRunning ? "Approving attendance requests" : "Approve all pending requests?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {bulkApproveRunning
+                ? "Approving one student at a time. Keep this page open until the process finishes."
+                : `This will approve ${pendingCount} pending request(s) from ${bulkPendingGroups.length} student(s). Every pending request currently matching the filters will be approved, not just those on the visible page. Event-review approvals add verified attendance records, and details corrections will be applied.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {bulkApproveRunning && bulkApproveProgress ? (
+            <LoadingStatus title="Bulk approval progress" progress={bulkApproveProgress.progress} detail={bulkApproveProgress.detail} />
+          ) : (
+            <>
+              {bulkPendingGroups.some((group) => group.pendingRequests.some(correctionChangesCollege)) ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                  Changing a student's college will also recalculate that student's absences and fines.
+                </p>
+              ) : null}
+              <label className="block space-y-2 text-sm font-bold">
+                <span>Shared review note (optional)</span>
+                <Textarea value={bulkApproveNote} onChange={(event) => setBulkApproveNote(event.target.value)} placeholder="Review note for all selected students..." disabled={bulkApproveRunning} />
+              </label>
+            </>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkApproveRunning}>Cancel</AlertDialogCancel>
+            <Button type="button" disabled={bulkApproveDisabled} className="rounded-xl font-black bg-emerald-600! text-white! hover:bg-emerald-700!" onClick={() => void handleApproveAll()}>
+              {bulkApproveRunning ? "Approving..." : "Approve All"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={Boolean(reviewConfirmation)}

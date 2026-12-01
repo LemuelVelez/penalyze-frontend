@@ -59,6 +59,7 @@ import { SortSelect } from "../../components/sort-select";
 import { LoadingStatus } from "../../components/loading-status";
 import type { LoadingStatusStep } from "../../components/loading-status";
 import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -503,6 +504,7 @@ export default function HistoryPage() {
         ...request.events.flatMap((event) => [
           event.event_name,
           event.evidence_url,
+          event.evidence_photo_url,
         ]),
       ]),
     );
@@ -1783,30 +1785,57 @@ export default function HistoryPage() {
                             </p>
                             {request.events.length ? (
                               <div className="mt-2 space-y-2">
-                                {request.events.map((event) => (
-                                  <div
-                                    key={event.id}
-                                    className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
-                                  >
-                                    <span className="wrap-break-word text-sm font-semibold">
-                                      {event.event_name}
-                                    </span>
-                                    {event.evidence_url ? (
-                                      <a
-                                        href={event.evidence_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-black text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-950/70"
-                                      >
-                                        Open Evidence
-                                      </a>
-                                    ) : (
-                                      <span className="text-xs font-semibold text-muted-foreground">
-                                        No evidence link
-                                      </span>
-                                    )}
-                                  </div>
-                                ))}
+                                <p className="text-xs font-semibold text-muted-foreground">Check that the date and time are visible in the image before approving.</p>
+                                {request.events.map((event) => {
+                                  const evidenceLinks = [
+                                    {
+                                      label: event.evidence_type === "rep_conversation" ? "Conversation screenshot" : event.evidence_type === "letter_with_rep_photo" ? "Signed letter/note" : "Open Evidence",
+                                      url: event.evidence_url,
+                                    },
+                                    ...(event.evidence_type === "letter_with_rep_photo" && event.evidence_photo_url
+                                      ? [{ label: "Photo with College Representative", url: event.evidence_photo_url }]
+                                      : []),
+                                  ];
+                                  return (
+                                    <div
+                                      key={event.id}
+                                      className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
+                                    >
+                                      <div className="min-w-0 space-y-2">
+                                        <p className="wrap-break-word text-sm font-semibold">{event.event_name}</p>
+                                        <Badge variant="secondary" className="rounded-full font-black">
+                                          {event.evidence_type === "rep_conversation" ? "Rep conversation screenshot" : event.evidence_type === "letter_with_rep_photo" ? "Signed letter/note + rep photo" : "Legacy link"}
+                                        </Badge>
+                                        {event.evidence_datetime_confirmed ? (
+                                          <p className="text-xs font-semibold text-muted-foreground">Date/time visible: confirmed by student</p>
+                                        ) : null}
+                                      </div>
+                                      <div className="flex flex-wrap gap-2">
+                                        {evidenceLinks.map((link) => link.url ? (
+                                          <button
+                                            type="button"
+                                            key={link.label}
+                                            onClick={() => {
+                                              let host = "";
+                                              try {
+                                                const url = new URL(link.url);
+                                                if (url.protocol !== "https:" && url.protocol !== "http:") return;
+                                                host = url.hostname;
+                                              } catch { return; }
+                                              if (!window.confirm(`You are about to open an external evidence link on ${host}. Only enter your credentials on trusted websites. Continue?`)) return;
+                                              window.open(link.url, "_blank", "noopener,noreferrer");
+                                            }}
+                                            className="inline-flex min-h-9 items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-black text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-950/70"
+                                          >
+                                            {link.label}
+                                          </button>
+                                        ) : (
+                                          <span key={link.label} className="text-xs font-semibold text-muted-foreground">No evidence link</span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ) : (
                               <p className="mt-1 text-sm font-semibold text-muted-foreground">

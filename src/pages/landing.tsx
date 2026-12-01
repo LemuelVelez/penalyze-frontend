@@ -11,7 +11,7 @@ import {
   getStudentAttendanceRequestStatus,
   getPublicStudentRecords,
 } from "../api/attendanceRequests";
-import type { StudentAttendanceRequestStatus, PublicStudentLookup } from "../api/attendanceRequests";
+import type { AttendanceEvidenceType, CreateAttendanceRequestInput, StudentAttendanceRequestStatus, PublicStudentLookup } from "../api/attendanceRequests";
 import {
   getStudentAttendanceRecords,
   listAllAttendanceRecords,
@@ -238,6 +238,9 @@ type AttendanceRequestFormState = {
   note: string;
   selectedEventIds: string[];
   evidenceByEvent: Record<string, string>;
+  evidenceTypeByEvent: Record<string, AttendanceEvidenceType | "">;
+  evidencePhotoByEvent: Record<string, string>;
+  evidenceDateTimeConfirmedByEvent: Record<string, boolean>;
   hasNoAttendanceRecord: boolean;
   noEventsAttended: boolean;
 };
@@ -328,6 +331,9 @@ const emptyAttendanceRequestForm: AttendanceRequestFormState = {
   note: "",
   selectedEventIds: [],
   evidenceByEvent: {},
+  evidenceTypeByEvent: {},
+  evidencePhotoByEvent: {},
+  evidenceDateTimeConfirmedByEvent: {},
   hasNoAttendanceRecord: false,
   noEventsAttended: false,
 };
@@ -2640,7 +2646,7 @@ function ZeroAttendanceRegistrationDialog(props: {
             <p>
               This Student ID has no saved attendance or fine record. If you attended one or more events, use{" "}
               <strong>Request Event Review</strong>{" "}
-              and attach a public-access evidence link for every event you claim.
+              and provide public-access links for every event you claim: either a screenshot of your conversation with the College Representative or a signed letter/note plus a photo of the College Representative holding it. The date and time must be visible in the evidence image(s).
             </p>
             <p>
               SSG officers will review the evidence before attendance is added. Keep checking your status by entering your Student ID every now and then.
@@ -3183,13 +3189,16 @@ function AttendanceRequestDialog(props: {
   onFieldChange: (
     field: Exclude<
       keyof AttendanceRequestFormState,
-      "selectedEventIds" | "evidenceByEvent" | "hasNoAttendanceRecord" | "noEventsAttended"
+      "selectedEventIds" | "evidenceByEvent" | "evidenceTypeByEvent" | "evidencePhotoByEvent" | "evidenceDateTimeConfirmedByEvent" | "hasNoAttendanceRecord" | "noEventsAttended"
     >,
     value: string,
   ) => void;
   onToggleEvent: (eventId: string, selected: boolean) => void;
   onNoEventsAttendedChange: (selected: boolean) => void;
   onEvidenceChange: (eventId: string, value: string) => void;
+  onEvidenceTypeChange: (eventId: string, value: AttendanceEvidenceType) => void;
+  onEvidencePhotoChange: (eventId: string, value: string) => void;
+  onEvidenceDateTimeConfirmedChange: (eventId: string, value: boolean) => void;
   onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void;
 }) {
   const programOptions = getStudentProgramOptions(props.form.college);
@@ -3226,13 +3235,13 @@ function AttendanceRequestDialog(props: {
         <form onSubmit={props.onSubmit} className="w-full min-w-0 space-y-5">
           <div className="rounded-3xl border border-blue-200 bg-blue-50 p-5 text-sm font-semibold leading-6 text-blue-800">
             <p>
-              Select the events you attended and provide a public evidence link for each one. If you have no recorded attendance, you may instead declare that you did not attend any event. SSG officers must review and approve your request before your record is updated. Check your status using your Student ID.
+              Select the events you attended and provide either a screenshot of your conversation with the College Representative or both a signed letter/note and a photo of the College Representative holding that same letter/note for each event. The date and time must be visible in the evidence image(s), such as a chat timestamp, date and time written on the signed letter/note, or a visible date/time stamp on the photo. If you have no recorded attendance, you may instead declare that you did not attend any event. SSG officers must review and approve your request before your record is updated. Check your status using your Student ID.
             </p>
             <p className="mt-3">
               For corrections to an existing year level, college or program, use Request Details Correction instead.
             </p>
             <p className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
-              Warning: Your evidence link must be set to PUBLIC access (for example, 'Anyone with the link can view' in Google Drive) so SSG officers can easily open and view it during review. Links that are not public, or that ask the reviewer to request access, will NOT be accepted and your request may be rejected. You may use Google Drive, OneDrive, Dropbox, iCloud, or any other HTTP/HTTPS link.
+              Warning: All evidence links must be set to PUBLIC access (for example, 'Anyone with the link can view' in Google Drive) so SSG officers can easily open and view it during review. Links that are not public, or that ask the reviewer to request access, will NOT be accepted and your request may be rejected. You may use Google Drive, OneDrive, Dropbox, iCloud, or any other HTTP/HTTPS link. Upload images with a visible date and time, and confirm this for each event.
             </p>
           </div>
 
@@ -3373,6 +3382,8 @@ function AttendanceRequestDialog(props: {
                     attendanceEvent.id,
                   );
 
+                  const evidenceType = props.form.evidenceTypeByEvent[attendanceEvent.id] ?? "";
+
                   return (
                     <article
                       key={attendanceEvent.id}
@@ -3405,27 +3416,65 @@ function AttendanceRequestDialog(props: {
                       </label>
 
                       {selected ? (
-                        <label className="mt-4 block space-y-2 text-sm font-bold">
-                          <span>Evidence link (must be public access)</span>
-                          <Input
-                            type="url"
-                            value={
-                              props.form.evidenceByEvent[attendanceEvent.id] ??
-                              ""
-                            }
-                            onChange={(event) =>
-                              props.onEvidenceChange(
-                                attendanceEvent.id,
-                                event.target.value,
-                              )
-                            }
-                            placeholder="https://drive.google.com/... (set sharing to Anyone with the link)"
-                            className={textInputClassName}
-                          />
-                          <span className="block text-xs font-semibold text-amber-700 dark:text-amber-300">
-                            Make sure this link is set to public access. Non-public links will not be accepted.
-                          </span>
-                        </label>
+                        <div className="mt-4 space-y-3 text-sm font-bold">
+                          <div className="space-y-2">
+                            <p>Evidence type</p>
+                            <Select
+                              value={evidenceType}
+                              onValueChange={(value) => {
+                                if (value === "rep_conversation" || value === "letter_with_rep_photo") {
+                                  props.onEvidenceTypeChange(attendanceEvent.id, value);
+                                }
+                              }}
+                            >
+                              <SelectTrigger aria-label={`Evidence type for ${attendanceEvent.name}`} className="min-h-11 h-auto w-full rounded-xl whitespace-normal text-left">
+                                <SelectValue placeholder="Choose an evidence type" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="rep_conversation">Screenshot of conversation with College Representative</SelectItem>
+                                <SelectItem value="letter_with_rep_photo">Signed letter/note + photo of College Representative holding it</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {evidenceType ? (
+                            <label className="block space-y-2">
+                              <span>{evidenceType === "rep_conversation" ? "Conversation screenshot link (must be public access)" : "Signed letter or note link (must be public access)"}</span>
+                              <Input
+                                type="url"
+                                value={props.form.evidenceByEvent[attendanceEvent.id] ?? ""}
+                                onChange={(event) => props.onEvidenceChange(attendanceEvent.id, event.target.value)}
+                                placeholder="https://drive.google.com/... (set sharing to Anyone with the link)"
+                                className={textInputClassName}
+                              />
+                            </label>
+                          ) : null}
+                          {evidenceType === "letter_with_rep_photo" ? (
+                            <label className="block space-y-2">
+                              <span>Photo of College Representative holding the letter/note link (must be public access)</span>
+                              <Input
+                                type="url"
+                                value={props.form.evidencePhotoByEvent[attendanceEvent.id] ?? ""}
+                                onChange={(event) => props.onEvidencePhotoChange(attendanceEvent.id, event.target.value)}
+                                placeholder="https://drive.google.com/... (set sharing to Anyone with the link)"
+                                className={textInputClassName}
+                              />
+                            </label>
+                          ) : null}
+                          <label className="flex cursor-pointer items-start gap-3">
+                            <Checkbox
+                              checked={props.form.evidenceDateTimeConfirmedByEvent[attendanceEvent.id] === true}
+                              onCheckedChange={(checked) => props.onEvidenceDateTimeConfirmedChange(attendanceEvent.id, checked === true)}
+                              className="mt-1 shrink-0"
+                            />
+                            <span>I confirm the date and time are clearly visible in my evidence image(s).</span>
+                          </label>
+                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            Make sure every link is set to public access. Non-public links will not be accepted.
+                          </p>
+                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            The date and time must be visible in the image. Evidence without a visible date and time may be rejected.
+                          </p>
+                        </div>
                       ) : null}
                     </article>
                   );
@@ -4239,6 +4288,9 @@ export default function LandingPage() {
       schoolYearId,
       selectedEventIds: [],
       evidenceByEvent: {},
+      evidenceTypeByEvent: {},
+      evidencePhotoByEvent: {},
+      evidenceDateTimeConfirmedByEvent: {},
       noEventsAttended: false,
     });
     setAttendanceRequestDialogOpen(true);
@@ -4437,7 +4489,7 @@ export default function LandingPage() {
   function handleAttendanceRequestFieldChange(
     field: Exclude<
       keyof AttendanceRequestFormState,
-      "selectedEventIds" | "evidenceByEvent" | "hasNoAttendanceRecord" | "noEventsAttended"
+      "selectedEventIds" | "evidenceByEvent" | "evidenceTypeByEvent" | "evidencePhotoByEvent" | "evidenceDateTimeConfirmedByEvent" | "hasNoAttendanceRecord" | "noEventsAttended"
     >,
     value: string,
   ) {
@@ -4445,7 +4497,7 @@ export default function LandingPage() {
       ...current,
       [field]: value,
       ...(field === "college"
-        ? { program: "", selectedEventIds: [], evidenceByEvent: {} }
+        ? { program: "", selectedEventIds: [], evidenceByEvent: {}, evidenceTypeByEvent: {}, evidencePhotoByEvent: {}, evidenceDateTimeConfirmedByEvent: {} }
         : {}),
     }));
   }
@@ -4461,12 +4513,23 @@ export default function LandingPage() {
         ? Array.from(new Set([...current.selectedEventIds, eventId]))
         : current.selectedEventIds.filter((id) => id !== eventId);
       const evidenceByEvent = { ...current.evidenceByEvent };
-      if (!selected) delete evidenceByEvent[eventId];
+      const evidenceTypeByEvent = { ...current.evidenceTypeByEvent };
+      const evidencePhotoByEvent = { ...current.evidencePhotoByEvent };
+      const evidenceDateTimeConfirmedByEvent = { ...current.evidenceDateTimeConfirmedByEvent };
+      if (!selected) {
+        delete evidenceByEvent[eventId];
+        delete evidenceTypeByEvent[eventId];
+        delete evidencePhotoByEvent[eventId];
+        delete evidenceDateTimeConfirmedByEvent[eventId];
+      }
 
       return {
         ...current,
         selectedEventIds,
         evidenceByEvent,
+        evidenceTypeByEvent,
+        evidencePhotoByEvent,
+        evidenceDateTimeConfirmedByEvent,
         noEventsAttended: selected ? false : current.noEventsAttended,
       };
     });
@@ -4478,7 +4541,7 @@ export default function LandingPage() {
     setAttendanceRequestForm((current) => ({
       ...current,
       noEventsAttended: selected,
-      ...(selected ? { selectedEventIds: [], evidenceByEvent: {} } : {}),
+      ...(selected ? { selectedEventIds: [], evidenceByEvent: {}, evidenceTypeByEvent: {}, evidencePhotoByEvent: {}, evidenceDateTimeConfirmedByEvent: {} } : {}),
     }));
   }
 
@@ -4492,6 +4555,35 @@ export default function LandingPage() {
         ...current.evidenceByEvent,
         [eventId]: value,
       },
+      evidenceDateTimeConfirmedByEvent: { ...current.evidenceDateTimeConfirmedByEvent, [eventId]: false },
+    }));
+  }
+
+  function handleAttendanceRequestEvidenceTypeChange(eventId: string, value: AttendanceEvidenceType) {
+    setAttendanceRequestForm((current) => {
+      if (current.evidenceTypeByEvent[eventId] === value) return current;
+      return {
+        ...current,
+        evidenceTypeByEvent: { ...current.evidenceTypeByEvent, [eventId]: value },
+        evidenceByEvent: { ...current.evidenceByEvent, [eventId]: "" },
+        evidencePhotoByEvent: { ...current.evidencePhotoByEvent, [eventId]: "" },
+        evidenceDateTimeConfirmedByEvent: { ...current.evidenceDateTimeConfirmedByEvent, [eventId]: false },
+      };
+    });
+  }
+
+  function handleAttendanceRequestEvidencePhotoChange(eventId: string, value: string) {
+    setAttendanceRequestForm((current) => ({
+      ...current,
+      evidencePhotoByEvent: { ...current.evidencePhotoByEvent, [eventId]: value },
+      evidenceDateTimeConfirmedByEvent: { ...current.evidenceDateTimeConfirmedByEvent, [eventId]: false },
+    }));
+  }
+
+  function handleAttendanceRequestEvidenceDateTimeConfirmedChange(eventId: string, value: boolean) {
+    setAttendanceRequestForm((current) => ({
+      ...current,
+      evidenceDateTimeConfirmedByEvent: { ...current.evidenceDateTimeConfirmedByEvent, [eventId]: value },
     }));
   }
 
@@ -4530,34 +4622,52 @@ export default function LandingPage() {
       return;
     }
 
-    const events = attendanceRequestForm.selectedEventIds.map((eventId) => ({
-      eventId,
-      evidenceUrl: (attendanceRequestForm.evidenceByEvent[eventId] ?? "").trim(),
-    }));
-
-    const missingEvidence = events.find((item) => !item.evidenceUrl);
-    if (missingEvidence) {
-      const selectedEvent = attendanceRequestEvents.find(
-        (item) => item.id === missingEvidence.eventId,
-      );
-      setAttendanceRequestError(
-        `Provide an evidence link for ${selectedEvent?.name ?? "every selected event"}.`,
-      );
-      return;
-    }
-
-    for (const item of events) {
-      try {
-        const parsed = new URL(item.evidenceUrl);
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-          throw new Error("Unsupported protocol");
-        }
-      } catch {
-        setAttendanceRequestError(
-          "Every evidence entry must be a valid HTTP/HTTPS link set to public access, such as Google Drive, OneDrive, Dropbox, iCloud, or another public link.",
-        );
+    const events: Extract<CreateAttendanceRequestInput, { requestType: "event_review" }>["events"] = [];
+    for (const eventId of attendanceRequestForm.selectedEventIds) {
+      const eventName = attendanceRequestEvents.find((item) => item.id === eventId)?.name ?? "the selected event";
+      const evidenceType = attendanceRequestForm.evidenceTypeByEvent[eventId];
+      if (evidenceType !== "rep_conversation" && evidenceType !== "letter_with_rep_photo") {
+        setAttendanceRequestError(`Choose an evidence type for ${eventName}.`);
         return;
       }
+      const evidenceUrl = (attendanceRequestForm.evidenceByEvent[eventId] ?? "").trim();
+      if (!evidenceUrl) {
+        setAttendanceRequestError(evidenceType === "rep_conversation"
+          ? `Provide the conversation screenshot link for ${eventName}.`
+          : `Provide the signed letter or note link for ${eventName}.`);
+        return;
+      }
+      const evidencePhotoUrl = evidenceType === "letter_with_rep_photo"
+        ? (attendanceRequestForm.evidencePhotoByEvent[eventId] ?? "").trim()
+        : undefined;
+      if (evidenceType === "letter_with_rep_photo") {
+        if (!evidencePhotoUrl) {
+          setAttendanceRequestError(`Provide the photo of the College Representative holding the letter/note for ${eventName}.`);
+          return;
+        }
+        if (evidencePhotoUrl === evidenceUrl) {
+          setAttendanceRequestError(`Use two different links for the signed letter/note and the photo for ${eventName}.`);
+          return;
+        }
+      }
+      if (attendanceRequestForm.evidenceDateTimeConfirmedByEvent[eventId] !== true) {
+        setAttendanceRequestError(`Confirm that the date and time are visible in the evidence for ${eventName}.`);
+        return;
+      }
+      for (const link of evidencePhotoUrl ? [evidenceUrl, evidencePhotoUrl] : [evidenceUrl]) {
+        try {
+          const parsed = new URL(link);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            throw new Error("Unsupported protocol");
+          }
+        } catch {
+          setAttendanceRequestError(
+            "Every evidence entry must be a valid HTTP/HTTPS link set to public access, such as Google Drive, OneDrive, Dropbox, iCloud, or another public link.",
+          );
+          return;
+        }
+      }
+      events.push({ eventId, evidenceType, evidenceUrl, ...(evidencePhotoUrl ? { evidencePhotoUrl } : {}), evidenceDateTimeConfirmed: true });
     }
 
     setIsSavingAttendanceRequest(true);
@@ -5810,6 +5920,9 @@ export default function LandingPage() {
         onToggleEvent={handleAttendanceRequestEventToggle}
         onNoEventsAttendedChange={handleNoEventsAttendedChange}
         onEvidenceChange={handleAttendanceRequestEvidenceChange}
+        onEvidenceTypeChange={handleAttendanceRequestEvidenceTypeChange}
+        onEvidencePhotoChange={handleAttendanceRequestEvidencePhotoChange}
+        onEvidenceDateTimeConfirmedChange={handleAttendanceRequestEvidenceDateTimeConfirmedChange}
         onSubmit={handleAttendanceRequestSubmit}
       />
 
