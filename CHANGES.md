@@ -1,3 +1,10 @@
+# Masterlist status availability
+
+- Retry a failed masterlist status request once after five seconds while the store still has listeners and its generation is unchanged. Cancel pending retries on invalidation or when the last listener unsubscribes; keep the existing API URL, credentials and response contract unchanged.
+- No tests or builds run, as requested.
+
+---
+
 # Attendance Discrepancy Resolver + redundant processing removal
 
 ## Follow-up changes in this overlay

@@ -9,25 +9,38 @@ function createStatusStore(fetchStatus: () => Promise<{ active: boolean; rebuild
   let requested = false;
   let generation = 0;
   let inFlight = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const publish = (next: Status) => { snapshot = next; listeners.forEach(listener => listener()); };
-  const load = () => {
+  const clearRetry = () => { if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined; } };
+  const load = (allowRetry = true) => {
     if (requested) return;
+    clearRetry();
     requested = true;
     const current = ++generation;
     inFlight = true;
     void fetchStatus().then(result => {
       if (current === generation) publish({ active: result.active, loading: false, rebuildJob:result.rebuildJob ?? null });
     }).catch(() => {
-      if (current === generation) { requested = false; publish({ ...snapshot, loading: false }); }
+      if (current === generation) {
+        requested = false;
+        publish({ ...snapshot, loading: false });
+        if (allowRetry && current === generation && listeners.size && retryTimer === undefined) {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            if (current === generation && listeners.size && !requested) load(false);
+          }, 5_000);
+        }
+      }
     }).finally(() => { if(current === generation) inFlight = false; });
   };
   return {
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); if (!listeners.size) clearRetry(); }; },
     getSnapshot: () => snapshot,
     load,
     refresh: () => { if (!inFlight) { requested = false; load(); } },
     invalidate: (refetch = true) => {
+      clearRetry();
       generation++;
       inFlight = false;
       requested = false;
