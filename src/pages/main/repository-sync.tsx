@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Download, GitCommitHorizontal, GitPullRequest, RefreshCw, RotateCcw, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
-  downloadRepositoryWorkbook, listRepositoryWorkbooks, markRepositorySync, restoreRepositoryUploadedStatus,
+  downloadRepositoryWorkbook, listRepositoryWorkbooks, markRepositorySync, restoreRepositoryUploadedStatus, importRepositoryDelta,
 } from "../../api/repositorySync";
 import type { RepositoryAttendanceReview, RepositorySyncStatus, RepositoryWorkbook } from "../../api/repositorySync";
 import AttendancePage from "./attendance";
@@ -268,6 +268,7 @@ export default function RepositorySyncPage() {
       const toReview: RepositoryWorkbook[] = [];
       const issues: string[] = [];
       let restored = 0;
+      const completedIds = new Set<string>();
       let restoreUnavailable = false;
 
       for (const [index, item] of workbooks.entries()) {
@@ -277,6 +278,22 @@ export default function RepositorySyncPage() {
           continue;
         }
         selectedNames.add(name);
+        if (item.penalyzeStatus === "outdated" && item.penalyzeImportId) {
+          setUploadProgress(`Importing new rows ${index + 1} of ${workbooks.length}: ${item.originalName}`);
+          try {
+            const result = await importRepositoryDelta(item.id);
+            if (result.syncWarnings.length) issues.push(...result.syncWarnings);
+            else {
+              completedIds.add(item.id);
+              toast.success(result.addedRows ? `${item.originalName}: ${result.addedRows} new row(s) added.` : `${item.originalName}: No new rows; status reconfirmed.`);
+            }
+          } catch (error) {
+            issues.push(`${item.originalName}: ${error instanceof Error ? error.message : "Could not import new rows."}`);
+            // A committed or interrupted maintenance job must be resumed first.
+            if ((await refreshImportJobs()).length) break;
+          }
+          continue;
+        }
         if (alreadyImported.has(name)) {
           if (restoreUnavailable) continue;
           // A saved import already exists. Do not submit the workbook again:
@@ -286,6 +303,7 @@ export default function RepositorySyncPage() {
           try {
             await restoreRepositoryUploadedStatus(item.id);
             restored += 1;
+            completedIds.add(item.id);
           } catch (error) {
             const message = error instanceof Error ? error.message : "Unable to verify saved import";
             if (message.startsWith("Penalyze backend is missing the repository restore endpoint")) {
@@ -302,13 +320,20 @@ export default function RepositorySyncPage() {
 
       if (restored > 0) {
         toast.success(`${restored} previously saved workbook(s) marked uploaded without reimporting attendance.`);
-        setSelected((current) => current.filter((id) => !workbooks.some((item) => item.id === id && alreadyImported.has(filenameKey(item.originalName)))));
-        await refresh(true);
+      }
+      if (completedIds.size) {
+        setSelected((current) => current.filter((id) => !completedIds.has(id)));
+      }
+      await refresh(true);
+      if ((await refreshImportJobs()).length) {
+        setUploadErrors(issues);
+        toast.error("Resume unfinished attendance synchronization before importing more workbooks.");
+        return;
       }
       if (!toReview.length) {
         if (issues.length) {
           setUploadErrors(issues);
-          toast.error(`${issues.length} workbook(s) need attention. No attendance was imported again.`);
+          toast.error(`${issues.length} workbook(s) need attention.`);
         }
         return;
       }
@@ -343,6 +368,30 @@ export default function RepositorySyncPage() {
     } finally {
       setUploadProgress("");
       setBusy(false);
+      void refreshImportJobs().catch(() => undefined);
+    }
+  };
+
+  const importNewRows = async (item: RepositoryWorkbook) => {
+    if (!jobsReady || importJobs.length) { toast.error("Resume unfinished attendance synchronization before importing new rows."); return; }
+    setBusy(true);
+    setUploadProgress(`Importing new rows: ${item.originalName}`);
+    try {
+      const result = await importRepositoryDelta(item.id);
+      if (result.syncWarnings.length) {
+        setUploadErrors(result.syncWarnings);
+        toast.warning("Attendance synchronized; repository status needs review.");
+      } else {
+        toast.success(result.addedRows ? `${result.addedRows} new row(s) added.` : "No new rows; status reconfirmed.");
+        setSelected(current => current.filter(id => id !== item.id));
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not import new rows.");
+    } finally {
+      setUploadProgress("");
+      setBusy(false);
+      void refreshImportJobs().catch(() => undefined);
+      void refresh(true);
     }
   };
 
@@ -468,6 +517,9 @@ export default function RepositorySyncPage() {
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void download(item)}><Download className="size-4" /> .xlsx</Button>
               {(item.penalyzeStatus === "untracked" || item.penalyzeStatus === "outdated") && (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirmMarkPending([item.id])}>Mark pending</Button>
+              )}
+              {item.penalyzeStatus === "outdated" && item.penalyzeImportId && (
+                <Button size="sm" variant="outline" disabled={busy || !jobsReady || importJobs.length > 0} onClick={() => void importNewRows(item)}>Import new rows</Button>
               )}
               {(item.penalyzeStatus === "untracked" || item.penalyzeStatus === "pending") && (
                 <Button size="sm" variant="outline" disabled={busy || !jobsReady || importJobs.length > 0} onClick={() => void restoreUploaded(item)}>Verify saved import</Button>

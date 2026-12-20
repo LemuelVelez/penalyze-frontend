@@ -16,6 +16,7 @@ export type RepositoryWorkbook = {
   penalyzeMarkedPendingAt: string | null;
   penalyzeUploadedAt: string | null;
   penalyzeUploadedBy: string;
+  penalyzeImportId: string | null;
 };
 
 type Envelope<T> = { data: T; message: string };
@@ -85,6 +86,18 @@ export async function restoreRepositoryUploadedStatus(uploadId: string) {
     throw error;
   }
   const result = (await response.json() as Envelope<{ uploadId: string; penalyzeImportId: string }>).data;
+  window.dispatchEvent(new Event(REPOSITORY_SYNC_UPDATED_EVENT));
+  return result;
+}
+
+export async function importRepositoryDelta(uploadId: string) {
+  const response = await request("/import-delta", {
+    method: "POST",
+    body: JSON.stringify({ uploadId }),
+    // A delta may include the full saved maintenance refresh, not just metadata.
+    signal: AbortSignal.timeout(10 * 60 * 1000),
+  });
+  const result = (await response.json() as Envelope<{ uploadId: string; penalyzeImportId: string; addedRows: number; syncWarnings: string[] }>).data;
   window.dispatchEvent(new Event(REPOSITORY_SYNC_UPDATED_EVENT));
   return result;
 }
