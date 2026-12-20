@@ -15,6 +15,7 @@ import { markRepositorySync, restoreRepositoryUploadedStatus } from "../../api/r
 import type { RepositoryAttendanceReview } from "../../api/repositorySync";
 
 import {
+  getAcceptedAttendanceFileTypes,
   deleteAttendanceImport,
   getAttendanceImportDeleteImpact,
   listAllAttendanceFinalResults,
@@ -1168,6 +1169,7 @@ export default function AttendancePage({
     return () => { active = false; window.clearTimeout(timeout); };
   }, [reconcileTarget, reconcileSearch, uploadForm.schoolYearId]);
 
+  const acceptedFileTypes = getAcceptedAttendanceFileTypes();
   const collegeReviewFile = files.find(
     (file) => getAttendanceUploadFileKey(file) === collegeReviewFileKey,
   );
