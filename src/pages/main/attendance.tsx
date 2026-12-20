@@ -6,7 +6,8 @@ import { useMasterlistStatus } from "../../lib/use-masterlist-status";
 import { isPlaceholderStudentNumber, normalizeStudentNumberKey } from "../../lib/student-number";
 import { Badge } from "../../components/ui/badge";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, DragEvent, SyntheticEvent } from "react";
+import type { SyntheticEvent } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, Minus, Plus } from "lucide-react";
 import { getStoredUser } from "../../api/auth";
@@ -14,7 +15,6 @@ import { markRepositorySync, restoreRepositoryUploadedStatus } from "../../api/r
 import type { RepositoryAttendanceReview } from "../../api/repositorySync";
 
 import {
-  getAcceptedAttendanceFileTypes,
   deleteAttendanceImport,
   getAttendanceImportDeleteImpact,
   listAllAttendanceFinalResults,
@@ -65,7 +65,6 @@ import type { LoadingStatusStep } from "../../components/loading-status";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { DateTimePicker } from "../../components/ui/date-time-picker";
-import { FilePicker } from "../../components/ui/file-picker";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1002,7 +1001,6 @@ export default function AttendancePage({
   const [mergeKeepEventSchedule, setMergeKeepEventSchedule] = useState<
     "existing" | "incoming"
   >("existing");
-  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [imports, setImports] = useState<AttendanceImportRecord[]>([]);
   const [isLoadingImports, setIsLoadingImports] = useState(false);
   const [importsLoadError, setImportsLoadError] = useState("");
@@ -1170,7 +1168,6 @@ export default function AttendancePage({
     return () => { active = false; window.clearTimeout(timeout); };
   }, [reconcileTarget, reconcileSearch, uploadForm.schoolYearId]);
 
-  const acceptedFileTypes = getAcceptedAttendanceFileTypes();
   const collegeReviewFile = files.find(
     (file) => getAttendanceUploadFileKey(file) === collegeReviewFileKey,
   );
@@ -2148,27 +2145,6 @@ export default function AttendancePage({
       };
     });
     toast.success(clear ? "Selected college assignments reset." : "College assigned to selected records.");
-  }
-
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    void selectAttendanceFiles(Array.from(event.target.files ?? []));
-    event.target.value = "";
-  }
-
-  function handleDragOver(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDraggingFile(true);
-  }
-
-  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDraggingFile(false);
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDraggingFile(false);
-    void selectAttendanceFiles(Array.from(event.dataTransfer.files));
   }
 
   function removeAttendanceFile(fileKey: string) {
@@ -3576,11 +3552,11 @@ export default function AttendancePage({
                 Attendance
               </p>
               <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-                File-upload attendance records
+                Attendance records
               </h1>
               <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-                Upload attendance files, finalize merged results, and review all
-                uploaded and manual attendance records by Student ID.
+                Sync attendance from Attendance Repository, finalize merged results, and review all
+                synced and manual attendance records by Student ID.
               </p>
             </div>
 
@@ -3631,21 +3607,17 @@ export default function AttendancePage({
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h2 className="text-lg font-semibold">Upload attendance file</h2>
+              <h2 className="text-lg font-semibold">Sync attendance from Attendance Repository</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Drag and drop or choose one or more .xlsx or .csv files.
+                Scanner and repository workbooks are imported through Repository Sync. Review and save them there.
               </p>
             </div>
             <div className="flex min-w-0 flex-col flex-wrap gap-3 sm:flex-row">
               <Button
-                type="button"
-                onClick={() => {
-                  setProgress(null);
-                  setUploadCollegeDialogOpen(true);
-                }}
+                asChild
                 className="min-h-10 h-auto w-full min-w-0 whitespace-normal rounded-xl px-4 font-semibold sm:w-auto sm:px-6"
               >
-                Upload Attendance File
+                <Link to="/repository-sync">Open Repository Sync</Link>
               </Button>
               <Button
                 type="button"
@@ -3740,15 +3712,12 @@ export default function AttendancePage({
         <CollegeSelectDialog
           open={uploadCollegeDialogOpen}
           onOpenChange={setUploadCollegeDialogOpen}
-          title="Which college is this upload for?"
+          title="Default college for blank rows"
           description="Choose the default college for blank rows. You can assign other colleges to individual records before saving."
           confirmLabel="Continue"
           initialCollege={uploadForm.college}
           onConfirm={(college) => {
             setUploadForm((current) => ({ ...current, college }));
-            setFiles([]);
-            setFileDetails({});
-            setUploadDialogOpen(true);
           }}
         />
 
@@ -3779,13 +3748,13 @@ export default function AttendancePage({
             }}
           >
             <DialogHeader>
-              <DialogTitle>{repositoryReviewCount ? "Review repository attendance files" : "Upload attendance file"}</DialogTitle>
+              <DialogTitle>{repositoryReviewCount ? "Review repository attendance files" : "Review attendance files"}</DialogTitle>
               <DialogDescription>
                 {repositoryReviewCount
                   ? skippedExemptFiles.length
                     ? `${repositoryReviewCount} exempt-only workbook(s) remain. Already-saved workbooks were removed from this review; correct the event assignments before retrying.`
                     : progress ? `${repositoryReviewCount} workbook(s) in the current import. Do not reimport while synchronization is unfinished.` : `${repositoryReviewCount} workbook(s) came from Repository Sync. Review individual college assignments and event merges, then save only when everything is correct. No files have been imported yet.`
-                  : "Select attendance files and review detected event details before importing."}
+                  : "Review detected event details and college assignments before importing."}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="grid min-w-0 grid-cols-1 gap-4 [&>*]:min-w-0 lg:grid-cols-5">
@@ -3818,21 +3787,9 @@ export default function AttendancePage({
                   <Button type="button" variant="outline" onClick={() => { setUploadDialogOpen(false); onRepositoryReviewClose?.();onReviewClose?.(); }}>{initialLocalReview?"Return to Discrepancy Resolver":"Return to Repository Sync"}</Button>
                 </div>
               )}
-              <div
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
-                className={`flex min-h-40 min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed bg-background p-4 text-center sm:p-6 transition lg:col-span-5 ${
-                  isDraggingFile ? "border-primary bg-primary/10" : ""
-                }`}
-              >
+              <div className="flex min-w-0 flex-col items-center rounded-2xl border bg-background p-4 text-center sm:p-6 lg:col-span-5">
                 <span className="max-w-full break-all text-base font-semibold">
-                  {files.length
-                    ? `${files.length.toLocaleString()} attendance file/s selected`
-                    : "Drop attendance files here"}
-                </span>
-                <span className="mt-2 max-w-full wrap-break-word text-sm font-semibold text-muted-foreground">
-                  Only .xlsx and .csv files are supported.
+                  {files.length.toLocaleString()} attendance file/s selected
                 </span>
                 {files.length ? (
                   <div className="mt-4 w-full space-y-2 text-left">
@@ -3862,18 +3819,6 @@ export default function AttendancePage({
                     })}
                   </div>
                 ) : null}
-                <FilePicker
-                  accept={acceptedFileTypes}
-                  multiple
-                  onChange={handleFileChange}
-                  disabled={isSaving || isCheckingUploadFiles}
-                  buttonLabel={
-                    isCheckingUploadFiles
-                      ? "Checking existing uploads..."
-                      : files.length ? "Choose different files" : "Choose attendance files"
-                  }
-                  className="mt-4"
-                />
               </div>
 
               <div className="flex min-w-0 max-w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end lg:col-span-5">

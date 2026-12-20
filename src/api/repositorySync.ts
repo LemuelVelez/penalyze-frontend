@@ -11,6 +11,8 @@ export type RepositoryWorkbook = {
   uploadedAt: string;
   eventAt: string | null;
   schoolYear: string;
+  schoolYearId: string;
+  semester: string;
   updatedAt: string;
   rowCount: number;
   sheetCount: number;
