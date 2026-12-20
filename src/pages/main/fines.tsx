@@ -26,6 +26,7 @@ import {
   getSchoolYearLabel,
   getSemesterLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
@@ -233,6 +234,7 @@ export default function FinesPage() {
   const [pageLoadProgress, setPageLoadProgress] =
     useState<FinesPageLoadProgress | null>(null);
   const loadRequestIdRef = useRef(0);
+  const absentEventsRequestIdRef = useRef(0);
   const studentSearchInputRef = useRef<HTMLInputElement>(null);
   const [isRefreshingResults, setIsRefreshingResults] = useState(false);
   const [isSavingPenalty, setIsSavingPenalty] = useState(false);
@@ -575,7 +577,29 @@ export default function FinesPage() {
   }
 
   useEffect(() => {
-    void loadPageData();
+    void loadPageData("");
+    const handleSchoolYearChanged = () => {
+      setSchoolYears([]);
+      setSelectedSchoolYearId("");
+      setCurrentPage(1);
+      setPenaltyResults([]);
+      setPenaltyResultColleges([]);
+      absentEventsRequestIdRef.current += 1;
+      setAbsentEventsResult(null);
+      setAbsentEventsStudentName("");
+      setIsLoadingAbsentEvents(false);
+      setPenaltyResultDialogOpen(false);
+      setPenaltyResultForm(emptyPenaltyResultForm);
+      setReportCollegeDialogOpen(false);
+      setReportDialogOpen(false);
+      setReportCollege("");
+      void loadPageData("");
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => {
+      loadRequestIdRef.current += 1;
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    };
   }, []);
 
   async function handleRefreshPenaltyResults() {
@@ -602,16 +626,19 @@ export default function FinesPage() {
   }
 
   async function handleOpenAbsentEvents(result: PenaltyResultRecord) {
+    const requestId = ++absentEventsRequestIdRef.current;
     setAbsentEventsStudentName(result.name || result.student_id);
     setAbsentEventsResult(null);
     setIsLoadingAbsentEvents(true);
     try {
-      setAbsentEventsResult(await getPenaltyResultAbsentEvents(result.id));
+      const rows = await getPenaltyResultAbsentEvents(result.id);
+      if (requestId === absentEventsRequestIdRef.current) setAbsentEventsResult(rows);
     } catch (error) {
+      if (requestId !== absentEventsRequestIdRef.current) return;
       toast.error(error instanceof Error ? error.message : "Unable to load absent events.");
       setAbsentEventsStudentName("");
     } finally {
-      setIsLoadingAbsentEvents(false);
+      if (requestId === absentEventsRequestIdRef.current) setIsLoadingAbsentEvents(false);
     }
   }
 

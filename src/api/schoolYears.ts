@@ -1,5 +1,10 @@
 import { checkUnauthorized } from "./auth";
 export const ALL_SCHOOL_YEARS_VALUE = "__all_school_years__";
+export const SCHOOL_YEAR_CHANGED_EVENT = "penalyze:school-year-changed";
+
+export function notifySchoolYearChanged() {
+  window.dispatchEvent(new Event(SCHOOL_YEAR_CHANGED_EVENT));
+}
 
 export type SchoolSemester = "first_semester" | "second_semester";
 
@@ -222,6 +227,7 @@ export async function saveSchoolYear(input: SchoolYearInput) {
     body: JSON.stringify(input),
   });
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -231,6 +237,7 @@ export async function updateSchoolYear(id: string, input: SchoolYearInput) {
     body: JSON.stringify(input),
   });
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -246,6 +253,7 @@ export async function deleteSchoolYear(id: string) {
     method: "DELETE",
   });
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -254,6 +262,7 @@ export async function activateSchoolYear(id: string) {
     method: "PATCH",
   });
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -263,6 +272,7 @@ export async function transferSchoolYearRecords(payload: TransferSchoolYearRecor
     body: JSON.stringify(payload),
   });
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -274,6 +284,7 @@ export async function assignCurrentRecordsToSchoolYear(id: string) {
     },
   );
 
+  notifySchoolYearChanged();
   return response.data;
 }
 
@@ -285,5 +296,6 @@ export async function deleteSchoolYearRecords(id: string) {
     },
   );
 
+  notifySchoolYearChanged();
   return response.data;
 }

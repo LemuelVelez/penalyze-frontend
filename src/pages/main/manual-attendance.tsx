@@ -28,6 +28,7 @@ import {
   getActiveSchoolYearId,
   getSchoolYearLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
@@ -1146,7 +1147,27 @@ export default function ManualAttendancePage() {
   }
 
   useEffect(() => {
-    void loadPageData();
+    void loadPageData("");
+    const handleSchoolYearChanged = () => {
+      setSchoolYears([]);
+      setSelectedSchoolYearId("");
+      setCurrentPage(1);
+      setEvents([]);
+      setRecords([]);
+      setSelectedManualRecordIds([]);
+      setEventsDialogGroup(null);
+      setSelectedRecordsDialogOpen(false);
+      setManualAttendanceDialogOpen(false);
+      setManualCollegeDialogOpen(false);
+      setEditingGroupKey("");
+      setForm(current => ({ ...current, schoolYearId: "", eventIds: [] }));
+      void loadPageData("");
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => {
+      loadRequestIdRef.current += 1;
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    };
   }, []);
 
   useEffect(() => {

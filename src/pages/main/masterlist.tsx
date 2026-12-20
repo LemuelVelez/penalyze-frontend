@@ -4,7 +4,7 @@ import { invalidateMasterlistStatus } from "../../lib/use-masterlist-status";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
+import { SCHOOL_YEAR_CHANGED_EVENT, listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
 import { listMasterlist, uploadMasterlistWithProgress, resumeMasterlistUploadWithProgress, discardMasterlistUpload, reconcileMasterlistWithProgress, deleteMasterlist, isMasterlistTerm, type MasterlistSummary, type MasterlistProgress } from "../../api/masterlist";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -50,8 +50,34 @@ export default function MasterlistPage() {
     window.addEventListener("beforeunload",warn);
     return () => window.removeEventListener("beforeunload",warn);
   },[busy,rebuildRunning]);
-  useEffect(() => { let live = true; listSchoolYears().then(years => { if (live) setActive(years.find(y => y.is_active) ?? null); }).catch(e => toast.error(e.message)); return () => { live = false; }; }, []);
-  useEffect(() => { let live = true; setLoading(true); listMasterlist({ search, college, yearLevel, limit: 50, offset: page * 50 }).then(r => { if (live) setData(r); }).catch(e => { if (live) toast.error(e.message); }).finally(() => { if (live) setLoading(false); }); return () => { live = false; }; }, [search, college, yearLevel, page, revision]);
+  const [yearsRevision, setYearsRevision] = useState(0);
+  useEffect(() => {
+    const handleSchoolYearChanged = () => {
+      setActive(null); setData(null); setSummary(null); setPage(0); setLoading(true);
+      setReconcileJob(null); setFile(null); setDeleteTarget(null); setDiscardTarget(null);
+      setDeleteOpen(false); setReplaceOpen(false); setDiscardOpen(false);
+      setYearsRevision(v => v + 1);
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    listSchoolYears().then(years => {
+      if (!live) return;
+      const term = years.find(y => y.is_active) ?? null;
+      setActive(term);
+      if (!term) setLoading(false);
+    }).catch(e => { if (live) { setLoading(false); toast.error(e.message); } });
+    return () => { live = false; };
+  }, [yearsRevision]);
+  useEffect(() => {
+    if (!active?.id) return;
+    let live = true;
+    setLoading(true);
+    listMasterlist({ schoolYearId: active.id, search, college, yearLevel, limit: 50, offset: page * 50 }).then(r => { if (live) setData(r); }).catch(e => { if (live) toast.error(e.message); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [active?.id, search, college, yearLevel, page, revision, yearsRevision]);
   useEffect(()=>{
     if (!active?.id) return;
     const controller = new AbortController();

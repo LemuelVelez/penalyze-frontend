@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
+import { SCHOOL_YEAR_CHANGED_EVENT, listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
 import { getFinalAttendance, getFinalAttendanceUnmatched, getFinalAttendanceCorrected, listMasterlist, reassignStudentAttendance, type StudentSuggestion, downloadFinalAttendanceXlsx, isMasterlistTerm, type FinalAttendanceResponse } from "../../api/masterlist";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "../../components/ui/dialog";
 import { Button } from "../../components/ui/button";
@@ -28,6 +28,16 @@ export default function FinalAttendancePage() {
   const [revision,setRevision]=useState(0);
   const [unmatchedRevision,setUnmatchedRevision]=useState(0);
   const [yearsRevision,setYearsRevision]=useState(0);
+  useEffect(() => {
+    const handleSchoolYearChanged = () => {
+      setYear(""); setYears([]); setData(null); setUnmatched(null); setCorrected(null);
+      setUnmatchedCount(null); setPage(0); setUnmatchedPage(0); setProgram("");
+      setTab("final"); setFixRow(null); setLoading(true); setUnmatchedLoading(false);
+      setError(null); setUnmatchedError(null); setYearsRevision(v => v + 1);
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+  }, []);
   useEffect(()=>{let live=true;const controller=new AbortController();const timeout=window.setTimeout(()=>controller.abort(),60_000);setLoading(true);setError(null);listSchoolYears({signal:controller.signal}).then(rows=>{if(!live)return;setYears(rows);setYear(rows.find(y=>y.is_active)?.id ?? rows[0]?.id ?? "");if(!rows.length)setLoading(false);}).catch(e=>{if(live){setLoading(false);const message=controller.signal.aborted?"Loading school years timed out. Please retry.":e instanceof Error?e.message:"Unable to load school years.";setError(message);toast.error(message);}}).finally(()=>window.clearTimeout(timeout));return()=>{live=false;window.clearTimeout(timeout);controller.abort();};},[yearsRevision]);
   useEffect(()=>{
     if(search===debouncedSearch)return;

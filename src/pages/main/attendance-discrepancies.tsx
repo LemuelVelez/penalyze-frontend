@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
+import { SCHOOL_YEAR_CHANGED_EVENT, listSchoolYears, type SchoolYearRecord } from "../../api/schoolYears";
 import { listMasterlist, type MasterlistRow } from "../../api/masterlist";
 import { getAttendanceDiscrepancies, resolveDiscrepancies, reviewDiscrepancy, reopenDiscrepancy, planRecommended, applyRecommended, scanDiscrepancyFiles, scanRepositoryDiscrepancies, DISCREPANCIES_UPDATED_EVENT, type DiscrepancyResponse, type Discrepancy, type SavedDiscrepancy, type ScanFile, type PlanItem, type DiscrepancyProgress } from "../../api/attendanceDiscrepancies";
 import { listRepositoryWorkbooks, downloadRepositoryWorkbook, type RepositoryWorkbook, type RepositoryAttendanceReview } from "../../api/repositorySync";
@@ -63,7 +63,20 @@ export default function AttendanceDiscrepanciesPage(){
   const [planScope,setPlanScope]=useState<{schoolYearId:string;issue:string;importId:string}|null>(null);
   const [handoff,setHandoff]=useState<{local?:{college:string;files:File[]};repository?:RepositoryAttendanceReview;overrides:Record<string,string>[];identities:Record<string,{studentId:string;name:string}>[];students:MasterlistRow[]}|null>(null);
   const unsaved=Object.keys(choices).length>0;
-  useEffect(()=>{const c=new AbortController();listSchoolYears({signal:c.signal}).then(rows=>{if(!c.signal.aborted){setYears(rows);setYear(rows.find(y=>y.is_active)?.id??rows[0]?.id??"");}}).catch(e=>{if(!c.signal.aborted)toast.error(message(e));}).finally(()=>{if(!c.signal.aborted)setYearLoading(false);});return()=>c.abort();},[]);
+  const [yearsRevision,setYearsRevision]=useState(0);
+  useEffect(() => {
+    const handleSchoolYearChanged = () => {
+      setYear(""); setYears([]); setYearLoading(true); setData(null); setPage(0);
+      setListError(""); setImportId(""); setTab("saved"); setLoading(false);
+      setFiles([]); setChecked([]); setWorkbooks([]); resetScan();
+      setChoose(null); setIgnore(null); setMasterRows([]); setPlan(null); setPlanScope(null);
+      setPending(null); setHandoff(null); setOperation(null);
+      setYearsRevision(v => v + 1);
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+  }, []);
+  useEffect(()=>{const c=new AbortController();listSchoolYears({signal:c.signal}).then(rows=>{if(!c.signal.aborted){setYears(rows);setYear(rows.find(y=>y.is_active)?.id??rows[0]?.id??"");}}).catch(e=>{if(!c.signal.aborted)toast.error(message(e));}).finally(()=>{if(!c.signal.aborted)setYearLoading(false);});return()=>c.abort();},[yearsRevision]);
   useEffect(()=>{const timer=window.setTimeout(()=>{setDebounced(search);setPage(0);},350);return()=>window.clearTimeout(timer);},[search]);
   useEffect(()=>{if(!schoolYearId)return;const c=new AbortController();setLoading(true);setListError("");setListProgress(measure(0,3,"Waiting for server"));getAttendanceDiscrepancies({schoolYearId,status,issue,importId,college,search:debounced,offset:page*50,limit:50},c.signal,p=>{if(!c.signal.aborted)setListProgress(p);}).then(r=>{if(!c.signal.aborted){setData(r);setListProgress(measure(3,3,"Completed"));if(page>0&&page*50>=r.total)setPage(Math.max(0,Math.ceil(r.total/50)-1));}}).catch(e=>{if(!c.signal.aborted){setListError(message(e));toast.error(message(e));}}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[schoolYearId,status,issue,importId,college,debounced,page,revision]);
   useEffect(()=>{if(tab!=="repository")return;let live=true,completed=0,failed=false;setRepoProgress(measure(0,2,"Loading repository lists"));setWorkbooks([]);Promise.all((["untracked","outdated"] as const).map(async status=>{const rows=await listRepositoryWorkbooks(status);if(live&&!failed)setRepoProgress(measure(++completed,2,`${status} workbooks loaded`));return rows;})).then(rows=>{if(live){const all=[...new Map(rows.flat().map(w=>[w.id,w])).values()];setWorkbooks(all);setChecked(current=>current.filter(id=>all.some(w=>w.id===id)));}}).catch(e=>{if(live){failed=true;setRepoProgress(null);toast.error(message(e));}});return()=>{live=false;};},[tab,revision]);

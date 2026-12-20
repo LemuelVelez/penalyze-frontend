@@ -19,6 +19,7 @@ import {
   ALL_SCHOOL_YEARS_VALUE,
   getSchoolYearRecordLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
@@ -415,9 +416,8 @@ export default function AttendanceRequestsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
   const [requestTypeFilter, setRequestTypeFilter] =
     useState<RequestTypeFilter>(ALL_REQUEST_TYPES);
-  const [schoolYearFilter, setSchoolYearFilter] = useState(
-    ALL_SCHOOL_YEARS_VALUE,
-  );
+  const [schoolYearFilter, setSchoolYearFilter] = useState("");
+  const [yearsRevision, setYearsRevision] = useState(0);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
@@ -576,6 +576,7 @@ export default function AttendanceRequestsPage() {
   }, [bulkApproveRunning]);
 
   const loadRequests = useCallback(async () => {
+    if (!schoolYearFilter) return;
     const requestId = loadRequestIdRef.current + 1;
     loadRequestIdRef.current = requestId;
     const isCurrentRequest = () => loadRequestIdRef.current === requestId;
@@ -583,10 +584,10 @@ export default function AttendanceRequestsPage() {
     setIsLoading(true);
     setPageLoadProgress({
       progress: 8,
-      detail: "Loading request records and school-year labels in parallel.",
+      detail: "Loading request records for the selected school year.",
       steps: [
         { label: "Requests", status: "loading", detail: "Fetching filtered requests" },
-        { label: "School years", status: "loading", detail: "Loading labels" },
+        { label: "School years", status: "done", detail: "School-year labels ready" },
       ],
     });
 
@@ -629,25 +630,12 @@ export default function AttendanceRequestsPage() {
           "done",
           `${rows.length.toLocaleString()} request/s ready`,
           72,
-          "Attendance requests are visible. Finishing school-year labels.",
+          "Attendance requests are visible.",
         );
         return rows;
       });
 
-      const schoolYearPromise = listSchoolYears().then((rows) => {
-        if (!isCurrentRequest()) return rows;
-        setSchoolYears(rows);
-        updateStep(
-          "School years",
-          "done",
-          `${rows.length.toLocaleString()} school-year record/s ready`,
-          82,
-          "School-year labels are ready. Finalizing the request page.",
-        );
-        return rows;
-      });
-
-      await Promise.all([requestPromise, schoolYearPromise]);
+      await requestPromise;
       if (!isCurrentRequest()) return;
       setPageLoadProgress((current) =>
         current
@@ -682,8 +670,41 @@ export default function AttendanceRequestsPage() {
   }, [requestTypeFilter, schoolYearFilter, statusFilter]);
 
   useEffect(() => {
+    const handleSchoolYearChanged = () => {
+      loadRequestIdRef.current += 1;
+      setRequests([]); setSchoolYears([]); setCurrentPage(1); setSchoolYearFilter("");
+      setGroupReview(null); setReviewConfirmation(null); setSelectedGroupRequestIds([]);
+      setReviewNotes({}); setGroupReviewNotes({}); setGroupConfirmation(false);
+      setBulkApproveOpen(false); setIsLoading(true); setPageLoadProgress(null);
+      setYearsRevision(v => v + 1);
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => {
+      loadRequestIdRef.current += 1;
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    listSchoolYears({ signal: controller.signal }).then(rows => {
+      if (controller.signal.aborted) return;
+      setSchoolYears(rows);
+      setSchoolYearFilter(current => current || (rows.find(y => y.is_active)?.id ?? ALL_SCHOOL_YEARS_VALUE));
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setIsLoading(false);
+      toast.error(error instanceof Error ? error.message : "Unable to load school years.");
+    });
+    return () => controller.abort();
+  }, [yearsRevision]);
+
+  useEffect(() => {
+    if (!schoolYearFilter) return;
     void loadRequests();
-  }, [loadRequests]);
+    return () => { loadRequestIdRef.current += 1; };
+  }, [loadRequests, schoolYearFilter]);
 
   async function handleRemoveRequestEvent(
     request: AttendanceRequest,
@@ -1162,7 +1183,7 @@ export default function AttendanceRequestsPage() {
 
         <div className="space-y-2">
           <label className="text-sm font-bold">School Year / Semester</label>
-          <Select value={schoolYearFilter} onValueChange={setSchoolYearFilter}>
+          <Select value={schoolYearFilter} disabled={!schoolYearFilter} onValueChange={value => { setRequests([]); setCurrentPage(1); setSchoolYearFilter(value); }}>
             <SelectTrigger className="min-h-11 w-full rounded-xl">
               <SelectValue />
             </SelectTrigger>

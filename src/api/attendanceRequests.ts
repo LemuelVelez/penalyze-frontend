@@ -349,9 +349,9 @@ export async function createAttendanceRequest(
   return response.data ?? null;
 }
 
-export async function getPendingAttendanceRequestCount(signal?: AbortSignal) {
+export async function getPendingAttendanceRequestCount(signal?: AbortSignal, schoolYearId?: string) {
   const response = await apiRequest<number | AttendanceRequest[]>(
-    "/api/attendance/requests?status=pending&countOnly=true",
+    `/api/attendance/requests?status=pending&countOnly=true${schoolYearId ? `&schoolYearId=${encodeURIComponent(schoolYearId)}` : ""}`,
     { signal },
   );
   // Older API instances may return the regular list during a rolling deploy.

@@ -44,6 +44,7 @@ import {
   getActiveSchoolYearId,
   getSchoolYearLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
@@ -1051,7 +1052,41 @@ export default function EventsPage() {
   }
 
   useEffect(() => {
-    void loadEvents();
+    void loadEvents("");
+    const handleSchoolYearChanged = () => {
+      setSchoolYears([]);
+      setSelectedSchoolYearId("");
+      setCurrentPage(1);
+      setEvents([]);
+      setDuplicateGroups([]);
+      setExemptions([]);
+      setYearLevelExemptions([]);
+      setSelectedEventIds([]);
+      setSelectedCollegeExemptionIds([]);
+      setSelectedYearLevelExemptionIds([]);
+      collegeCheckerLoadRef.current += 1;
+      setCollegeCheckerRows([]);
+      setCollegeCheckerLoading(false);
+      setUndoStack([]);
+      setRedoStack([]);
+      setEditingEvent(null);
+      setEventDialogOpen(false);
+      setMergeDialogOpen(false);
+      setMergeImpact(null);
+      setExemptionDialogOpen(false);
+      setCurrentExemptionsDialogOpen(false);
+      setImpactPreviewDialogOpen(false);
+      setCollegeCheckerOpen(false);
+      setExemptionDetailsEvent(null);
+      setDescriptionDetailsEvent(null);
+      setForm(emptyEventForm);
+      void loadEvents("");
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => {
+      loadRequestIdRef.current += 1;
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    };
   }, []);
 
   function handleOpenCreateDialog() {

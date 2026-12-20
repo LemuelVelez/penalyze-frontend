@@ -54,6 +54,7 @@ import {
   getSchoolYearLabel,
   getSchoolYearRecordLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { ActionMenu } from "../../components/action-menu";
@@ -1115,7 +1116,7 @@ export default function AttendancePage({
     Array<{ fileName: string; reconciliation: AttendanceImportReconciliation }>
   >([]);
   useEffect(() => {
-    if (!reconcileTarget) return;
+    if (!reconcileTarget || !uploadForm.schoolYearId) return;
     let active = true;
     const row = reconcileTarget.row;
     const originalId = (row.masterlist_original?.studentId || row.studentId).trim();
@@ -1140,13 +1141,13 @@ export default function AttendancePage({
             if (!isPlaceholderStudentNumber(student.student_number)) results.set(student.id, student);
           }));
         };
-        collect(await Promise.all(searches.map(value => listMasterlist({ search: value, limit: 20 }))));
+        collect(await Promise.all(searches.map(value => listMasterlist({ schoolYearId: uploadForm.schoolYearId, search: value, limit: 20 }))));
         if (!active) return;
         // A placeholder ID has no identity value. If the full name does not
         // match, search its individual tokens and rank possible students.
         const nameTokens = placeholderId && !/\d/.test(query) ? reconciliationNameTokens(query) : [];
         if (!results.size && nameTokens.length > 1) {
-          collect(await Promise.all(nameTokens.map(token => listMasterlist({ search: token, limit: 20 }))));
+          collect(await Promise.all(nameTokens.map(token => listMasterlist({ schoolYearId: uploadForm.schoolYearId, search: token, limit: 20 }))));
           if (!active) return;
           const score = (student: MasterlistRow) => {
             const tokens = new Set(reconciliationNameTokens(`${student.last_name} ${student.given_name}`));
@@ -1167,7 +1168,7 @@ export default function AttendancePage({
       }
     }, 300);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [reconcileTarget, reconcileSearch]);
+  }, [reconcileTarget, reconcileSearch, uploadForm.schoolYearId]);
 
   const acceptedFileTypes = getAcceptedAttendanceFileTypes();
   const collegeReviewFile = files.find(
@@ -1526,7 +1527,7 @@ export default function AttendancePage({
         return eventRows;
       });
 
-      const importsPromise = listAttendanceImports({ limit: 200, offset: 0, recentSavedOnly: true }).then((rows) => {
+      const importsPromise = listAttendanceImports({ schoolYearId: fallbackSchoolYearId, limit: 200, offset: 0, recentSavedOnly: true }).then((rows) => {
         const importRows = rows.filter((item) => !item.deleted_at && item.status === "saved");
         if (!isCurrentRequest()) return importRows;
         // Recent uploads are ordered by actual upload time, not event order.
@@ -1628,8 +1629,41 @@ export default function AttendancePage({
 
   useEffect(() => {
     if (!reviewOnly) {
-      void loadPageData();
-      return;
+      void loadPageData("");
+      const handleSchoolYearChanged = () => {
+        setSchoolYears([]);
+        setSelectedSchoolYearId("");
+        setCurrentPage(1);
+        setImports([]);
+        setAttendanceEvents([]);
+        setFinalResults([]);
+        setEditSourceRecords(emptyStudentSourceRecordBundle);
+        eventsDialogAbortRef.current?.abort();
+        eventsDialogCacheRef.current.clear();
+        eventDetailsCheckpointRef.current = null;
+        setEventsDialogResult(null);
+        setFinalResultDialogOpen(false);
+        setDeleteImportTarget(null);
+        setDeleteImportImpact(null);
+        fileSelectionRequestRef.current += 1;
+        setIsCheckingUploadFiles(false);
+        setUploadDialogOpen(false);
+        setUploadCollegeDialogOpen(false);
+        setUploadForm(emptyUploadForm);
+        setFiles([]);
+        setFileDetails({});
+        setReconcileTarget(null);
+        setReconcileResults([]);
+        setReconciliationReports([]);
+        repositoryReviewRef.current = null;
+        setRepositoryReviewCount(0);
+        void loadPageData("");
+      };
+      window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+      return () => {
+        loadRequestIdRef.current += 1;
+        window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+      };
     }
 
     // A repository upload needs the same school-year and event choices as
@@ -1658,7 +1692,24 @@ export default function AttendancePage({
         if (active) setIsLoading(false);
       }
     })();
-    return () => { active = false; };
+    const handleSchoolYearChanged = () => {
+      active = false;
+      fileSelectionRequestRef.current += 1;
+      repositorySaveController.current?.abort();
+      setAttendanceEvents([]);
+      setSchoolYears([]);
+      setSelectedSchoolYearId("");
+      setFiles([]);
+      setFileDetails({});
+      setUploadDialogOpen(false);
+      onReviewClose?.();
+      onRepositoryReviewClose?.();
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    };
   }, [reviewOnly]);
 
   async function selectAttendanceFiles(nextFiles: File[], defaultCollege = uploadForm.college, useInitialOverrides = false) {

@@ -1,6 +1,6 @@
 import { MaintenanceJobsNotice } from "./maintenance-jobs-notice";
 import { useMaintenanceJobs } from "../lib/use-maintenance-jobs";
-import { useMasterlistStatus } from "../lib/use-masterlist-status";
+import { invalidateMasterlistStatus, useMasterlistStatus } from "../lib/use-masterlist-status";
 import { isDatabaseBusy } from "../api/http";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -25,7 +25,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import { getAttendanceDiscrepancies, DISCREPANCIES_UPDATED_EVENT } from "../api/attendanceDiscrepancies";
-import { listSchoolYears } from "../api/schoolYears";
+import { SCHOOL_YEAR_CHANGED_EVENT, listSchoolYears } from "../api/schoolYears";
 import { getStoredUser } from "../api/auth";
 import { listRepositoryWorkbooks, REPOSITORY_SYNC_UPDATED_EVENT } from "../api/repositorySync";
 import { BACKGROUNDS } from "../lib/backgrounds";
@@ -341,17 +341,31 @@ export default function AppLayout(props: LayoutProps) {
     }))
     .filter((group) => group.items.length > 0);
 
+  useEffect(() => {
+    const handleSchoolYearChanged = () => {
+      setDiscrepancyCount(0);
+      setPendingRequestCount(0);
+      setBadgeRevision(v => v + 1);
+      invalidateMasterlistStatus();
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    return () => window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+  }, []);
   useEffect(()=>{
     if(!isAdmin)return;
     const controller=new AbortController();
-    const refresh=async()=>{try{const years=await listSchoolYears({activeOnly:true,signal:controller.signal});const id=years.find(y=>y.is_active)?.id;if(id){const data=await getAttendanceDiscrepancies({schoolYearId:id,limit:1},controller.signal);if(!controller.signal.aborted)setDiscrepancyCount(data.summary.open);}}catch{/* Keep last count. */}};
+    const refresh=async()=>{try{const years=await listSchoolYears({activeOnly:true,signal:controller.signal});const id=years.find(y=>y.is_active)?.id;if(id){const data=await getAttendanceDiscrepancies({schoolYearId:id,limit:1},controller.signal);if(!controller.signal.aborted)setDiscrepancyCount(data.summary.open);}else if(!controller.signal.aborted)setDiscrepancyCount(0);}catch{/* Keep last count. */}};
     void refresh();window.addEventListener(DISCREPANCIES_UPDATED_EVENT,refresh);window.addEventListener("focus",refresh);
     return()=>{controller.abort();window.removeEventListener(DISCREPANCIES_UPDATED_EVENT,refresh);window.removeEventListener("focus",refresh);};
-  },[isAdmin,props.currentPath]);
+  },[isAdmin,props.currentPath,badgeRevision]);
   useEffect(() => {
     if (!isAdmin) return;
     return pollAttendanceBadge(
-      getPendingAttendanceRequestCount,
+      async signal => {
+        const years = await listSchoolYears({ activeOnly: true, signal });
+        const id = years.find(year => year.is_active)?.id;
+        return id ? getPendingAttendanceRequestCount(signal, id) : 0;
+      },
       setPendingRequestCount,
       ATTENDANCE_REQUESTS_UPDATED_EVENT,
       setRequestBusy,

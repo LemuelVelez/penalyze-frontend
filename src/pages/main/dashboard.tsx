@@ -14,6 +14,7 @@ import type { FineSummary } from "../../api/fines";
 import {
   getSchoolYearLabel,
   listSchoolYears,
+  SCHOOL_YEAR_CHANGED_EVENT,
 } from "../../api/schoolYears";
 import type { SchoolYearRecord } from "../../api/schoolYears";
 import { LoadingStatus } from "../../components/loading-status";
@@ -211,6 +212,7 @@ export default function DashboardPage() {
         setAttendanceTrend([]);
         setAttendanceByCollege([]);
         setAttendanceStatus(EMPTY_ATTENDANCE_STATUS);
+        setFineSummary({ total: 0 });
       }
       setSchoolYears(schoolYearRows);
       setYearFilter(activeSchoolYearId);
@@ -400,7 +402,21 @@ export default function DashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
+    const handleSchoolYearChanged = () => {
+      attendanceYearRef.current = null;
+      setYearFilter("");
+      setRecentRecords([]);
+      setRecentImports([]);
+      setAttendanceRecordCount(null);
+      setAttendanceTrend([]);
+      setAttendanceByCollege([]);
+      setAttendanceStatus(EMPTY_ATTENDANCE_STATUS);
+      setFineSummary({ total: 0 });
+      void loadDashboard();
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
     return () => {
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
       loadRequestIdRef.current += 1;
       abortControllerRef.current?.abort();
     };
