@@ -10,6 +10,29 @@ export function normalizeStudentNumberKey(value: unknown): string {
     : text.replace(/[^A-Z0-9-]/g, "");
 }
 
+export function formatStudentIdInput(value: string): string {
+  const compact = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!compact.startsWith("TC")) return compact.slice(0, 13);
+
+  const year = digits(compact.slice(2, 4));
+  const remaining = compact.slice(4);
+  const section = /^[A-Z]/.test(remaining) ? remaining.slice(0, 1) : "";
+  const serial = digits(section ? remaining.slice(1) : remaining).slice(0, 5);
+
+  return ["TC", year, section, serial].filter(Boolean).join("-");
+}
+
+export function isValidStudentIdInput(value: string): boolean {
+  return /^TC-[0-9]{2}-[A-Z]-[0-9]{5}$/.test(value) && !value.endsWith("-00000");
+}
+
+export function studentIdInputError(value: string): string {
+  if (!value || isValidStudentIdInput(value)) return "";
+  return /^TC-[0-9]{2}-[0-9]+$/.test(value)
+    ? "Enter the section letter from your student ID after the enrollment year."
+    : "Enter a valid TC-YY-S-NNNNN student ID. The serial number cannot be 00000.";
+}
+
 export type StudentNumberParts = { year?: string; letter?: string; serial: string };
 function rawStudentNumberParts(value: unknown): StudentNumberParts | null {
   const text = cleanStudentNumber(value);

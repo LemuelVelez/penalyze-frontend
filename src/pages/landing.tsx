@@ -1,4 +1,4 @@
-import { normalizeStudentNumberKey, isPlaceholderStudentNumber, placeholderStudentNumberMessage } from "../lib/student-number";
+import { normalizeStudentNumberKey, isPlaceholderStudentNumber, placeholderStudentNumberMessage, formatStudentIdInput, isValidStudentIdInput, studentIdInputError } from "../lib/student-number";
 import { useMasterlistStatus } from "../lib/use-masterlist-status";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
@@ -4819,7 +4819,7 @@ export default function LandingPage() {
         ? allAttendanceRecords
         : [attendanceRecord, ...allAttendanceRecords];
 
-      setStudentId(attendanceRecord.student_id);
+      setStudentId(formatStudentIdInput(attendanceRecord.student_id));
       setSearchedId(attendanceRecord.student_id);
       setResultYearFilter(
         attendanceRecord.school_year_id ||
@@ -4853,11 +4853,8 @@ export default function LandingPage() {
     event.preventDefault();
     if (isSearching) return;
 
-    const normalizedStudentId = normalizeStudentNumberKey(studentId);
-    const cleanStudentId = /^TC-\d{2}-[A-Z]-\d{5}$/.test(normalizedStudentId)
-      ? normalizedStudentId : studentId.trim();
-    if (!cleanStudentId) {
-      setError("Enter your Student ID.");
+    if (!isValidStudentIdInput(studentId)) {
+      setError(studentIdInputError(studentId) || "Enter your Student ID.");
       setLookup(null);
       setResultDialogOpen(false);
       setEventsDialogOpen(false);
@@ -4866,6 +4863,7 @@ export default function LandingPage() {
       return;
     }
 
+    const cleanStudentId = normalizeStudentNumberKey(studentId);
     if (isPlaceholderStudentNumber(cleanStudentId)) {
       setError(placeholderStudentNumberMessage(cleanStudentId));setLookup(null);setResultDialogOpen(false);setEventsDialogOpen(false);setRequiredEventsDialogOpen(false);setZeroAttendanceDialogOpen(false);setAttendanceRequestDialogOpen(false);setDetailsCorrectionDialogOpen(false);return;
     }
@@ -5310,12 +5308,20 @@ export default function LandingPage() {
               <Input
                 id="student-id-search"
                 value={studentId}
-                onChange={(event) => setStudentId(event.target.value)}
-                placeholder="Enter Student ID"
-                maxLength={36}
+                onChange={(event) => setStudentId(formatStudentIdInput(event.target.value))}
+                placeholder="Enter Student ID (e.g. TC-23-A-00427)"
+                maxLength={20}
+                autoCapitalize="characters"
                 autoComplete="off"
+                spellCheck={false}
+                inputMode="text"
+                aria-invalid={!!studentId && !isValidStudentIdInput(studentId)}
+                aria-describedby="student-id-search-error"
                 className={`${textInputClassName} sm:col-span-2`}
               />
+              {studentIdInputError(studentId) && (
+                <p id="student-id-search-error" role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400 sm:col-span-2">{studentIdInputError(studentId)}</p>
+              )}
               <label aria-hidden="true" className="absolute -left-2500 top-auto">
                 Leave this field blank
                 <input tabIndex={-1} autoComplete="off" name="contact_website" value={honeypot}
@@ -5323,7 +5329,7 @@ export default function LandingPage() {
               </label>
               <Button
                 type="submit"
-                disabled={isSearching}
+                disabled={isSearching || !isValidStudentIdInput(studentId)}
                 className="min-h-12 w-full rounded-2xl px-6 py-3 text-sm font-black sm:col-span-2"
               >
                 {isSearching ? "Checking..." : "Check Records"}

@@ -9,6 +9,8 @@ export type RepositoryWorkbook = {
   college: string;
   representativeName: string;
   uploadedAt: string;
+  eventAt: string | null;
+  schoolYear: string;
   updatedAt: string;
   rowCount: number;
   sheetCount: number;
@@ -50,8 +52,8 @@ async function request(path: string, init: RequestInit = {}) {
   return response;
 }
 
-export async function listRepositoryWorkbooks(status: RepositorySyncStatus | "all" = "all") {
-  const response = await request(`/uploads?status=${encodeURIComponent(status)}`);
+export async function listRepositoryWorkbooks(status: RepositorySyncStatus | "all" = "all", schoolYearId?: string) {
+  const response = await request(`/uploads?status=${encodeURIComponent(status)}${schoolYearId ? `&schoolYearId=${encodeURIComponent(schoolYearId)}` : ""}`);
   return (await response.json() as Envelope<RepositoryWorkbook[]>).data;
 }
 

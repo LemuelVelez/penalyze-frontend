@@ -1419,6 +1419,7 @@ export default function AttendancePage({
 
     setIsLoading(true);
     setIsLoadingImports(true);
+    setImports([]);
     setImportsLoadError("");
     setDatabaseBusy(false);
     setPageLoadProgress({
@@ -1466,7 +1467,7 @@ export default function AttendancePage({
           : "No active school year was found.",
       );
 
-      if (!fallbackSchoolYearId) {
+      if (!fallbackSchoolYearId || fallbackSchoolYearId === ALL_YEARS_VALUE) {
         setAttendanceEvents([]);
         setImports([]);
         setIsLoadingImports(false);
@@ -5713,7 +5714,7 @@ export default function AttendancePage({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold">Recent uploaded files</h2>
-              <p className="text-xs text-muted-foreground">Across all school years · {imports.length.toLocaleString()} saved file/s{imports.length > 100 ? " · Showing first 100 for the selected sort" : ""}</p>
+              <p className="text-xs text-muted-foreground">{selectedSchoolYearLabel} · {imports.length.toLocaleString()} saved file/s{imports.length > 100 ? " · Showing first 100 for the selected sort" : ""}</p>
             </div>
             <SortSelect
               value={importsSortOrder}
@@ -5767,7 +5768,7 @@ export default function AttendancePage({
               ))
             ) : (
               <div className="rounded-2xl border border-dashed bg-background p-6 text-center text-sm font-semibold text-muted-foreground">
-                No uploaded attendance files found.
+                No files uploaded yet for {selectedSchoolYearLabel}.
               </div>
             )}
           </div>

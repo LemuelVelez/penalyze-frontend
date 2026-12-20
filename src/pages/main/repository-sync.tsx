@@ -8,6 +8,7 @@ import {
 import type { RepositoryAttendanceReview, RepositorySyncStatus, RepositoryWorkbook } from "../../api/repositorySync";
 import AttendancePage from "./attendance";
 import { listAttendanceImports, type AttendanceBatchSaveResult } from "../../api/attendance";
+import { listSchoolYears, getActiveSchoolYearId, getSchoolYearRecordLabel, SCHOOL_YEAR_CHANGED_EVENT, type SchoolYearRecord } from "../../api/schoolYears";
 import { cancelMaintenanceJob, listMaintenanceJobs, runMaintenanceJob, type MaintenanceJob } from "../../api/maintenanceJobs";
 import type { MasterlistProgress } from "../../api/masterlist";
 import { LoadingStatus } from "../../components/loading-status";
@@ -59,6 +60,12 @@ async function existingImportNames() {
 export default function RepositorySyncPage() {
   const [reviewBatch, setReviewBatch] = useState<RepositoryAttendanceReview | null>(null);
   const [records, setRecords] = useState<RepositoryWorkbook[]>([]);
+  const [activeSchoolYear, setActiveSchoolYear] = useState<SchoolYearRecord | null>(null);
+  const [schoolYearLoadError, setSchoolYearLoadError] = useState("");
+  const activeSchoolYearIdRef = useRef("");
+  const schoolYearRequestSequence = useRef(0);
+  const workbookRequestSequence = useRef(0);
+  const loadingSchoolYearRef = useRef(true);
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState<RepositorySyncStatus | "all">("all");
   const [collegeFilter, setCollegeFilter] = useState(ALL_COLLEGES);
@@ -107,21 +114,80 @@ export default function RepositorySyncPage() {
   }, [refreshImportJobs]);
 
   const refresh = useCallback(async (silent = false) => {
+    if (loadingSchoolYearRef.current) return;
+    const activeSchoolYearId = activeSchoolYearIdRef.current;
+    const sequence = ++workbookRequestSequence.current;
+    if (!activeSchoolYearId) {
+      setRecords([]);
+      setSelected([]);
+      setLoading(false);
+      return;
+    }
     if (!silent) setLoading(true);
     try {
-      const uploads = await listRepositoryWorkbooks();
+      const uploads = await listRepositoryWorkbooks("all", activeSchoolYearId);
+      if (sequence !== workbookRequestSequence.current) return;
       setRecords(uploads);
       setSelected((previous) => previous.filter((id) => uploads.some((item) => item.id === id)));
     } catch (error) {
-      if (!silent) toast.error(error instanceof Error ? error.message : "Could not reach AttendanceRepository.");
-    } finally { if (!silent) setLoading(false); }
+      if (!silent && sequence === workbookRequestSequence.current) toast.error(error instanceof Error ? error.message : "Could not reach AttendanceRepository.");
+    } finally { if (sequence === workbookRequestSequence.current) setLoading(false); }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const interval = window.setInterval(() => { if (!document.hidden) void refresh(true); }, 30000);
-    return () => window.clearInterval(interval);
+  const reloadActiveSchoolYear = useCallback(async () => {
+    const sequence = ++schoolYearRequestSequence.current;
+    workbookRequestSequence.current += 1;
+    loadingSchoolYearRef.current = true;
+    activeSchoolYearIdRef.current = "";
+    setActiveSchoolYear(null);
+    setSchoolYearLoadError("");
+    setRecords([]);
+    setSelected([]);
+    setLoading(true);
+    try {
+      const years = await listSchoolYears({ activeOnly: true });
+      if (sequence !== schoolYearRequestSequence.current) return;
+      const activeSchoolYearId = getActiveSchoolYearId(years);
+      activeSchoolYearIdRef.current = activeSchoolYearId;
+      setActiveSchoolYear(years.find((year) => year.id === activeSchoolYearId) ?? null);
+    } catch (error) {
+      if (sequence !== schoolYearRequestSequence.current) return;
+      const message = error instanceof Error ? error.message : "Unable to load the active school year.";
+      setSchoolYearLoadError(message);
+      toast.error(message);
+    } finally {
+      if (sequence === schoolYearRequestSequence.current) {
+        loadingSchoolYearRef.current = false;
+        await refresh();
+      }
+    }
   }, [refresh]);
+
+  useEffect(() => {
+    void reloadActiveSchoolYear();
+    const handleSchoolYearChanged = () => {
+      setRecords([]);
+      setSelected([]);
+      setSearch("");
+      setStatus("all");
+      setCollegeFilter(ALL_COLLEGES);
+      setReviewBatch(null);
+      setUploadErrors([]);
+      setUploadDialogOpen(false);
+      setPendingConfirmationIds(null);
+      void reloadActiveSchoolYear();
+    };
+    window.addEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+    const interval = window.setInterval(() => { if (!document.hidden) void refresh(true); }, 30000);
+    return () => {
+      schoolYearRequestSequence.current += 1;
+      workbookRequestSequence.current += 1;
+      loadingSchoolYearRef.current = true;
+      activeSchoolYearIdRef.current = "";
+      window.removeEventListener(SCHOOL_YEAR_CHANGED_EVENT, handleSchoolYearChanged);
+      window.clearInterval(interval);
+    };
+  }, [refresh, reloadActiveSchoolYear]);
 
   const resumeImport = async (job: MaintenanceJob) => {
     if (resumeController.current || job.status === "running") return;
@@ -252,6 +318,8 @@ export default function RepositorySyncPage() {
   };
 
   const uploadSelected = async (college: string) => {
+    const schoolYearSequence = schoolYearRequestSequence.current;
+    const isCurrentSchoolYear = () => schoolYearSequence === schoolYearRequestSequence.current;
     const workbooks = selectedWorkbooks.filter((item) => item.penalyzeStatus !== "uploaded");
     if (!workbooks.length) { toast.error("Select workbooks that are not already marked uploaded."); return; }
     if (workbooks.length > MAX_REVIEW_FILES) {
@@ -272,6 +340,7 @@ export default function RepositorySyncPage() {
       let restoreUnavailable = false;
 
       for (const [index, item] of workbooks.entries()) {
+        if (!isCurrentSchoolYear()) return;
         const name = filenameKey(item.originalName);
         if (selectedNames.has(name)) {
           issues.push(`${item.originalName}: This filename occurs more than once in the selection. Only the first workbook can be reviewed.`);
@@ -318,6 +387,7 @@ export default function RepositorySyncPage() {
         toReview.push(item);
       }
 
+      if (!isCurrentSchoolYear()) return;
       if (restored > 0) {
         toast.success(`${restored} previously saved workbook(s) marked uploaded without reimporting attendance.`);
       }
@@ -325,7 +395,10 @@ export default function RepositorySyncPage() {
         setSelected((current) => current.filter((id) => !completedIds.has(id)));
       }
       await refresh(true);
-      if ((await refreshImportJobs()).length) {
+      if (!isCurrentSchoolYear()) return;
+      const openJobs = await refreshImportJobs();
+      if (!isCurrentSchoolYear()) return;
+      if (openJobs.length) {
         setUploadErrors(issues);
         toast.error("Resume unfinished attendance synchronization before importing more workbooks.");
         return;
@@ -342,6 +415,7 @@ export default function RepositorySyncPage() {
       // event merging, and confirmation screens run before the save API is called.
       const downloaded: RepositoryAttendanceReview["workbooks"] = [];
       for (const [index, item] of toReview.entries()) {
+        if (!isCurrentSchoolYear()) return;
         setUploadProgress(`Preparing ${index + 1} of ${toReview.length} for review: ${item.originalName}`);
         const blob = await downloadRepositoryWorkbook(item.id);
         if (blob.size > MAX_ATTENDANCE_FILE_BYTES) {
@@ -354,6 +428,7 @@ export default function RepositorySyncPage() {
           file: new File([blob], item.originalName, { type: WORKBOOK_MIME }),
         });
       }
+      if (!isCurrentSchoolYear()) return;
       if (issues.length) {
         setUploadErrors(issues);
         toast.error(`${issues.length} workbook(s) need attention.`);
@@ -362,6 +437,7 @@ export default function RepositorySyncPage() {
       // dialogs here. Nothing gets saved until the user confirms in that wizard.
       if (downloaded.length) setReviewBatch({ college, workbooks: downloaded });
     } catch (error) {
+      if (!isCurrentSchoolYear()) return;
       const message = error instanceof Error ? error.message : "Could not prepare workbooks for review.";
       setUploadErrors([message]);
       toast.error(message);
@@ -415,8 +491,9 @@ export default function RepositorySyncPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Repository sync</h1>
           <p className="mt-1 text-sm text-muted-foreground">Import repository workbooks directly into Penalyze and track their sync status.</p>
+          {activeSchoolYear && <p className="mt-1 text-sm text-muted-foreground">School year: {getSchoolYearRecordLabel(activeSchoolYear)}</p>}
         </div>
-        <Button variant="outline" disabled={loading || busy} onClick={() => void refresh()}><RefreshCw className="size-4" /> Refresh</Button>
+        <Button variant="outline" disabled={loading || busy} onClick={() => void (activeSchoolYear ? refresh() : reloadActiveSchoolYear())}><RefreshCw className="size-4" /> Refresh</Button>
       </div>
       {jobLoadError && <div role="alert" className="rounded-xl border p-4 text-sm space-y-2">
         <p>Cannot verify saved attendance synchronization: {jobLoadError}</p>
@@ -502,13 +579,13 @@ export default function RepositorySyncPage() {
         </details>
       </section>
       <section className="space-y-2" aria-label="Repository workbooks">
-        {loading ? <p className="text-sm text-muted-foreground">Checking repository workbooks…</p> : visible.length === 0 ? <p className="rounded-xl border p-8 text-center text-muted-foreground">No workbooks match this view.</p> :
+        {loading ? <p className="text-sm text-muted-foreground">Checking repository workbooks…</p> : visible.length === 0 ? <p className="rounded-xl border p-8 text-center text-muted-foreground">{schoolYearLoadError ? `Unable to load the active school year: ${schoolYearLoadError}` : !activeSchoolYear ? "No active school year. Activate one in Settings to see repository workbooks." : records.length === 0 ? `No repository workbooks for ${getSchoolYearRecordLabel(activeSchoolYear)}.` : "No workbooks match this view."}</p> :
           visible.map((item) => (
             <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
               <Checkbox disabled={busy} checked={selected.includes(item.id)} onCheckedChange={(checked) => setSelected((prev) => checked ? [...prev, item.id] : prev.filter((id) => id !== item.id))} aria-label={`Select ${item.originalName}`} />
               <div className="min-w-48 flex-1 space-y-1">
                 <div className="wrap-break-word font-medium">{item.originalName}</div>
-                <div className="text-xs text-muted-foreground">{item.college || "No college"} · {item.rowCount} rows · Updated {new Date(item.updatedAt).toLocaleString()}</div>
+                <div className="text-xs text-muted-foreground">{item.college || "No college"}{item.schoolYear ? ` · S.Y. ${item.schoolYear}` : ""} · {item.rowCount} rows · Updated {new Date(item.updatedAt).toLocaleString()}</div>
                 {item.penalyzeUploadedAt && <div className="text-xs text-muted-foreground">Marked uploaded {new Date(item.penalyzeUploadedAt).toLocaleString()}{item.penalyzeUploadedBy ? ` by ${item.penalyzeUploadedBy}` : ""}</div>}
               </div>
               <Badge variant="outline" className={item.penalyzeStatus === "uploaded" ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-700" : ""}>
